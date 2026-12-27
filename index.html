@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#12362b" />
+  <meta name="description" content="廣達《游於藝》鳴蟲展延伸倖存者遊戲：化身 28 位台灣鳴蟲與江湖蟀王樂手，施放 14 種音浪招式與金色大合奏進化，支援班級座號登入存檔、發聲圖鑑與互動鈴蟲氣溫計！" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="鳴蟲倖存者：夏夜大合奏" />
+  <meta property="og:description" content="28 位鳴蟲與江湖蟀王夥伴、14 種招式與金色大合奏進化、鳴蟲發聲圖鑑與鈴蟲氣溫計，點開就能直接玩！" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2312362b'/%3E%3Ccircle cx='32' cy='34' r='18' fill='%23ffd166' stroke='%23173b2e' stroke-width='3'/%3E%3Ctext x='32' y='42' font-size='26' text-anchor='middle'%3E%E2%99%AA%3C/text%3E%3C/svg%3E" />
+  <title>鳴蟲倖存者：夏夜大合奏</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script defer src="js/data.js"></script>
+  <script defer src="js/storage.js"></script>
+  <script defer src="js/auth.js"></script>
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/sprites.js"></script>
+  <script defer src="js/engine.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/main.js"></script>
+</head>
+<body>
+  <canvas id="game-canvas" aria-label="鳴蟲倖存者遊戲畫面"></canvas>
+
+  <!-- ===== 主選單 ===== -->
+  <section id="scr-menu" class="screen">
+    <div class="menu-shell">
+      <div id="account-bar" class="account-bar">
+        <div class="account-meta">
+          <span id="account-label" class="account-label">👤 訪客模式</span>
+          <span id="sync-status" class="sync-pill local">💾 僅本機暫存</span>
+        </div>
+        <div class="account-actions">
+          <button type="button" class="btn small primary" id="btn-open-login">🔑 班級座號登入</button>
+          <button type="button" class="btn small secondary hidden" id="btn-logout">切換／登出</button>
+        </div>
+      </div>
+      <div class="menu-layout">
+      <div class="panel-card">
+        <div class="eyebrow">♪ 廣達《游於藝》鳴蟲展延伸遊戲</div>
+        <h1 class="game-title">鳴蟲倖存者：<br><span>夏夜大合奏</span></h1>
+        <p class="muted" style="margin:6px 0 0">化身蟲蟲大樂團樂手，用歌聲與音浪守護夏夜森林！手機滑動、電腦方向鍵／WASD 走位，自動攻擊。</p>
+
+        <div class="partner-stage">
+          <canvas id="menu-partner-canvas" width="240" height="176"></canvas>
+          <div class="partner-info">
+            <h3 id="menu-partner-name">老爺・台灣爺蟬</h3>
+            <div class="partner-role" id="menu-partner-role">半翅目｜樂團主唱</div>
+            <div class="partner-trait" id="menu-partner-trait">攻擊範圍 +15%</div>
+          </div>
+          <div class="partner-tip" id="menu-partner-tip"></div>
+          <div class="partner-bars" id="menu-partner-bars"></div>
+          <div class="partner-actions">
+            <button type="button" class="btn small gold" id="btn-menu-call">♪ 試聽叫聲</button>
+            <button type="button" class="btn small secondary" id="btn-partner-change">更換夥伴</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-card" style="display:flex;flex-direction:column;">
+        <div class="menu-topbar">
+          <div class="coin-pill">♪ 金音幣 <span id="menu-coins">0</span></div>
+          <div style="font-size:0.85rem;font-weight:700;color:var(--muted)">
+            夥伴 <b id="menu-unlocked-count">5/8</b>｜聽過 <b id="menu-listen-count">0/8</b>
+          </div>
+        </div>
+
+        <div class="mode-row" id="menu-mode-row"></div>
+
+        <button type="button" class="btn primary big" id="btn-start-play">▶ 開始夏夜大合奏</button>
+
+        <div class="menu-grid">
+          <button type="button" class="menu-tile" id="btn-open-bugdex">
+            <b>🦗 鳴蟲夥伴＆圖鑑</b>
+            <small>發聲原理・蟲鳴試聽・氣溫計</small>
+          </button>
+          <button type="button" class="menu-tile" id="btn-open-upgrades">
+            <b>✨ 樂團永久強化</b>
+            <small>用金音幣提升基礎能力</small>
+          </button>
+          <button type="button" class="menu-tile" id="btn-open-gacha">
+            <b>🎁 夏夜扭蛋屋</b>
+            <small>抽出隱藏樂手與秘笈</small>
+          </button>
+          <button type="button" class="menu-tile" id="btn-open-ach">
+            <b>🏆 任務成就</b>
+            <small>完成挑戰領金音幣</small>
+            <span class="tile-badge hidden" id="ach-badge">0</span>
+          </button>
+          <button type="button" class="menu-tile span-2" id="btn-open-recipes">
+            <b>📖 技能合成表</b>
+            <small>已合成顯示配方・未合成顯示剪影（<span id="menu-recipe-count">0/14</span>）</small>
+          </button>
+        </div>
+
+        <div class="menu-stats">
+          <div class="mini-stat"><b id="menu-best-time">00:00</b><small>最長存活</small></div>
+          <div class="mini-stat"><b id="menu-best-kills">0</b><small>最高擊敗</small></div>
+          <div class="mini-stat"><b id="menu-clears">0</b><small>通關次數</small></div>
+        </div>
+
+        <div class="sound-row">
+          <button type="button" class="btn small secondary" id="btn-toggle-bgm">🎵 音樂開</button>
+          <button type="button" class="btn small secondary" id="btn-toggle-sfx">🔊 音效開</button>
+        </div>
+      </div>
+    </div>
+    </div>
+  </section>
+
+  <!-- ===== 局內 HUD ===== -->
+  <div id="hud" class="hidden">
+    <div class="xp-bar"><div id="hud-xp-fill"></div></div>
+    <div class="hud-top">
+      <div class="hud-pills">
+        <span class="hud-pill" id="hud-level">Lv.1</span>
+        <span class="hud-pill">⏱ <span id="hud-time">00:00</span></span>
+        <span class="hud-pill">💥 <span id="hud-kills">0</span></span>
+        <span class="hud-pill">♪ <span id="hud-coins">0</span></span>
+        <span class="hud-pill wave" id="hud-wave">序曲・草叢醒來</span>
+      </div>
+      <div class="hud-actions">
+        <button type="button" class="btn small" id="btn-hud-mute" aria-label="切換靜音">🔊</button>
+        <button type="button" class="btn small" id="btn-hud-pause" aria-label="暫停">⏸</button>
+      </div>
+    </div>
+
+    <div id="boss-bar" class="boss-bar hidden">
+      <div id="boss-name">Boss</div>
+      <div class="boss-track"><div id="boss-hp-fill"></div></div>
+    </div>
+    <div id="boss-banner" class="boss-banner hidden"></div>
+
+    <div class="hud-bottom">
+      <div class="slot-row" id="hud-weapons"></div>
+      <div class="slot-row" id="hud-passives"></div>
+    </div>
+  </div>
+
+  <!-- ===== 升級三選一 ===== -->
+  <section id="scr-levelup" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2 id="levelup-title">升級！選擇一項強化</h2>
+        <button type="button" class="btn small secondary" id="btn-reroll">🎲 重骰（<span id="reroll-count">1</span>）</button>
+      </div>
+      <p class="muted" style="margin:0">提示：主動招式升到 Lv.5 並持有配對被動道具，就能觸發金色「大合奏進化」！（鍵盤可按 1 / 2 / 3 或 R）</p>
+      <div class="choice-grid" id="levelup-cards"></div>
+    </div>
+  </section>
+
+  <!-- ===== 樂譜寶箱 ===== -->
+  <section id="scr-chest" class="modal hidden">
+    <div class="modal-box narrow">
+      <h2 style="margin:0">🎁 獲得樂譜寶箱！</h2>
+      <p class="muted" style="margin:6px 0">打開看看藏了什麼樂團秘寶：</p>
+      <div class="chest-list" id="chest-rewards"></div>
+      <div class="coin-pill" style="margin:10px auto" id="chest-coins">+0 金音幣</div>
+      <div style="margin-top:14px">
+        <button type="button" class="btn gold big" id="btn-chest-ok">收下並繼續演奏！</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 鳴蟲夥伴＆圖鑑 ===== -->
+  <section id="scr-bugdex" class="modal hidden">
+    <div class="modal-box wide">
+      <div class="modal-head">
+        <h2>🦗 鳴蟲夥伴＆發聲圖鑑</h2>
+        <div style="display:flex;align-items:center;gap:10px">
+          <span class="coin-pill">♪ <span id="bugdex-coins">0</span></span>
+          <button type="button" class="btn small secondary" data-close="scr-bugdex">返回</button>
+        </div>
+      </div>
+
+      <div id="bugdex-tabs" class="dex-tabs">
+        <button type="button" class="dex-tab active" data-group="all">全部 (28)</button>
+        <button type="button" class="dex-tab" data-group="band">蟲蟲大樂團 (8)</button>
+        <button type="button" class="dex-tab" data-group="champion">江湖蟀王 (20)</button>
+        <button type="button" class="dex-tab" data-group="wiki">📚 百科＆問答</button>
+      </div>
+
+      <div id="bugdex-roster-view" class="bugdex-layout">
+        <div class="dex-grid" id="bugdex-grid"></div>
+        <div class="dex-detail">
+          <div class="dex-preview-row">
+            <div id="bugdex-sprite-stage" class="dex-sprite-stage">
+              <canvas id="bugdex-sprite-canvas" width="140" height="122"></canvas>
+            </div>
+            <div>
+              <h3 id="bugdex-name" style="margin:0 0 4px">老爺・台灣爺蟬</h3>
+              <div id="bugdex-meta" class="muted" style="font-weight:700"></div>
+              <div id="bugdex-trait" style="margin-top:6px;font-size:0.86rem;font-weight:900;color:var(--coral)"></div>
+            </div>
+          </div>
+
+          <div id="bugdex-eco-tags" class="eco-tags"></div>
+
+          <canvas id="sound-wave-canvas" width="380" height="60"></canvas>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn gold" id="btn-bugdex-listen">♪ 播放模擬叫聲</button>
+            <button type="button" class="btn primary" id="btn-bugdex-action">設為出戰夥伴</button>
+          </div>
+
+          <div id="bell-thermo-box" class="thermo-box hidden">
+            <label for="bell-temp-slider"><span>🌡️ 鈴蟲氣溫計（拉動聽叫聲快慢變化！）</span><span id="bell-temp-val">25°C</span></label>
+            <input type="range" id="bell-temp-slider" min="18" max="32" step="1" value="25" />
+          </div>
+
+          <div class="info-block">
+            <div><b>🔊 發聲構造：</b><span id="bugdex-organ"></span></div>
+            <div style="margin-top:4px"><b>發聲原理：</b><span id="bugdex-principle"></span></div>
+          </div>
+          <div class="info-block"><b>👂 耳朵在哪裡・聽覺秘訣：</b><span id="bugdex-listen-tip"></span></div>
+          <div class="info-block">
+            <div><b>🌿 棲息環境：</b><span id="bugdex-habitat"></span></div>
+            <div style="margin-top:4px"><b>食性與角色：</b><span id="bugdex-diet"></span></div>
+          </div>
+          <div class="info-block"><b>🦋 成長與變態歷程：</b><span id="bugdex-lifecycle"></span></div>
+          <div class="info-block"><b>✨ 展覽冷知識：</b><span id="bugdex-fact"></span></div>
+          <div class="info-block"><b>🏮 文化與在地故事：</b><span id="bugdex-culture"></span></div>
+        </div>
+      </div>
+
+      <div id="bugdex-wiki-view" class="wiki-view hidden">
+        <div id="wiki-topics" class="wiki-topics"></div>
+        <div id="wiki-quiz-box" class="quiz-box">
+          <div class="quiz-head">
+            <h3 style="margin:0">💡 鳴蟲知識大挑戰（答對首次獎勵 +20 ♪）</h3>
+            <span class="coin-pill" id="wiki-quiz-progress">已答對 0 / 10</span>
+          </div>
+          <div id="wiki-quiz-nav" class="quiz-nav"></div>
+          <div id="wiki-quiz-card" class="quiz-card"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 樂團永久強化 ===== -->
+  <section id="scr-upgrades" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2>✨ 樂團永久強化</h2>
+        <div style="display:flex;align-items:center;gap:10px">
+          <span class="coin-pill">♪ <span id="upgrades-coins">0</span></span>
+          <button type="button" class="btn small secondary" data-close="scr-upgrades">返回</button>
+        </div>
+      </div>
+      <div class="upg-grid" id="upgrades-grid"></div>
+    </div>
+  </section>
+
+  <!-- ===== 夏夜扭蛋屋 ===== -->
+  <section id="scr-gacha" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2>🎁 夏夜扭蛋屋</h2>
+        <div style="display:flex;align-items:center;gap:10px">
+          <span class="coin-pill">♪ <span id="gacha-coins">0</span></span>
+          <button type="button" class="btn small secondary" data-close="scr-gacha">返回</button>
+        </div>
+      </div>
+      <p id="gacha-pity" style="text-align:center;font-weight:900;color:var(--teal);margin:6px 0"></p>
+      <div class="gacha-actions">
+        <button type="button" class="btn primary big" id="btn-gacha-1">單抽（80 ♪）</button>
+        <button type="button" class="btn gold big" id="btn-gacha-5">五連抽特惠（360 ♪）</button>
+      </div>
+      <div class="gacha-results" id="gacha-results"></div>
+    </div>
+  </section>
+
+  <!-- ===== 任務成就 ===== -->
+  <section id="scr-achievements" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2>🏆 任務成就</h2>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="coin-pill">♪ <span id="ach-coins">0</span></span>
+          <button type="button" class="btn small gold" id="btn-claim-all">一鍵領取</button>
+          <button type="button" class="btn small secondary" data-close="scr-achievements">返回</button>
+        </div>
+      </div>
+      <div class="ach-list" id="ach-list"></div>
+    </div>
+  </section>
+
+  <!-- ===== 暫停 ===== -->
+  <section id="scr-pause" class="modal hidden">
+    <div class="modal-box narrow">
+      <h2 style="margin:0 0 10px">⏸ 暫停演奏</h2>
+      <div id="pause-summary" class="info-block" style="text-align:left;margin-bottom:12px"></div>
+      <div class="sound-row" style="margin-bottom:14px">
+        <button type="button" class="btn small secondary" id="btn-pause-bgm">🎵 音樂開</button>
+        <button type="button" class="btn small secondary" id="btn-pause-sfx">🔊 音效開</button>
+      </div>
+      <p class="muted" style="font-size:0.84rem">操作：電腦 WASD / 方向鍵｜手機或滑鼠在畫面任意處拖曳移動</p>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px">
+        <button type="button" class="btn primary big" id="btn-resume">繼續演奏</button>
+        <button type="button" class="btn secondary" id="btn-pause-recipes">📖 查看技能合成表</button>
+        <button type="button" class="btn gold" id="btn-pause-restart">重新開始（結算本輪金音幣）</button>
+        <button type="button" class="btn secondary" id="btn-pause-menu">結束本輪並結算金音幣</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 技能合成表 ===== -->
+  <section id="scr-recipes" class="modal hidden">
+    <div class="modal-box wide">
+      <div class="modal-head">
+        <h2>📖 技能合成表（金色大合奏）</h2>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <span class="coin-pill" id="recipes-progress">已合成 0 / 14</span>
+          <button type="button" class="btn small secondary" id="btn-recipes-close">返回</button>
+        </div>
+      </div>
+      <p class="muted" style="margin:0 0 8px">將主動招式升至 <b>Lv.5</b> 並持有對應被動道具後，即可在升級或寶箱觸發金色大合奏進化！已合成過的配方會永久紀錄顯示，尚未合成的將保持神秘剪影。</p>
+      <div class="recipe-bar"><i id="recipes-bar-fill"></i></div>
+      <div class="recipes-grid" id="recipes-grid"></div>
+    </div>
+  </section>
+
+  <!-- ===== 結算 ===== -->
+  <section id="scr-result" class="modal hidden">
+    <div class="modal-box">
+      <h2 id="result-title" style="margin:0;text-align:center">結算</h2>
+      <p id="result-subtitle" class="muted" style="text-align:center;margin:6px 0"></p>
+      <div class="res-stats">
+        <div class="res-stat"><b id="res-time">00:00</b><small>存活時間</small></div>
+        <div class="res-stat"><b id="res-level">Lv.1</b><small>達成等級</small></div>
+        <div class="res-stat"><b id="res-kills">0</b><small>擊敗數量</small></div>
+        <div class="res-stat"><b id="res-coins">+0</b><small>獲得金音幣</small></div>
+      </div>
+      <p id="res-ach-note" class="hidden" style="text-align:center;font-weight:900;color:#b45309;background:var(--amber-bg);padding:8px 12px;border-radius:12px;border:2px solid var(--amber)"></p>
+      <h3 style="margin:12px 0 8px">各招式傷害統計</h3>
+      <div id="res-damage-list"></div>
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px">
+        <button type="button" class="btn primary big" id="btn-res-retry">再來一場</button>
+        <button type="button" class="btn gold big hidden" id="btn-res-endless">繼續挑戰無盡夏夜！</button>
+        <button type="button" class="btn secondary big" id="btn-res-menu">回主選單</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 班級座號登入 ===== -->
+  <section id="scr-login" class="modal hidden">
+    <div class="modal-box narrow">
+      <h2 style="margin:0 0 6px">🔑 班級座號登入</h2>
+      <p class="muted" style="margin:0 0 14px">輸入「班級＋座號」（5 位數字），例如五年一班 1 號請輸入 <b>50101</b>。<br>統一密碼為 <b>0000</b>，每個帳號皆會自動獨立存檔！</p>
+      <form id="login-form" class="login-form" autocomplete="off">
+        <label for="login-account">帳號（班級＋座號）</label>
+        <input id="login-account" class="login-input" type="text" maxlength="5" inputmode="numeric" placeholder="例：50101" required />
+        <div id="login-account-preview" class="login-preview muted"></div>
+        <label for="login-password">密碼</label>
+        <input id="login-password" class="login-input" type="password" maxlength="4" inputmode="numeric" placeholder="統一密碼：0000" required />
+        <div id="login-error" class="account-error hidden"></div>
+        <div style="display:flex;gap:10px;justify-content:center;margin-top:8px">
+          <button type="submit" class="btn primary big" id="btn-login-submit">登入並載入存檔</button>
+          <button type="button" class="btn secondary big" data-close="scr-login">取消</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

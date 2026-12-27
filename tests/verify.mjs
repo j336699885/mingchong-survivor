@@ -1,0 +1,462 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+
+const ROOT = path.resolve('H:/0.113教學組/瓊賢/mingchong-survivor');
+
+function loadIntoSandbox(files) {
+  const sandbox = {
+    console,
+    Math,
+    Date,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    JSON,
+    parseInt,
+    parseFloat,
+    isNaN,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    performance: { now: () => 0 },
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  for (const rel of files) {
+    const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    vm.runInContext(code, sandbox, { filename: rel });
+  }
+  return sandbox;
+}
+
+const results = [];
+function test(name, fn) {
+  try {
+    fn();
+    results.push({ name, ok: true });
+    console.log('✅ ' + name);
+  } catch (err) {
+    results.push({ name, ok: false, err });
+    console.error('❌ ' + name + '\n   ' + err.message);
+  }
+}
+
+const sandbox = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/engine.js']);
+const { Data, Storage, Engine } = sandbox.MCS;
+
+test('資料完整性：28 角色（8 樂團 + 20 蟀王）、14 武器、14 進化、8 被動', () => {
+  assert.equal(Data.INSECTS.length, 28);
+  assert.equal(Data.INSECTS.filter((x) => x.group === 'band').length, 8);
+  assert.equal(Data.INSECTS.filter((x) => x.group === 'champion').length, 20);
+  assert.equal(Data.WEAPONS.length, 14);
+  assert.equal(Data.PASSIVES.length, 8);
+  assert.equal(Data.META_UPGRADES.length, 6);
+  assert.equal(Data.ACHIEVEMENTS.length, 10);
+
+  for (const ins of Data.INSECTS) {
+    assert.ok(Data.WEAPON_MAP[ins.startWeapon], `缺少起始武器: ${ins.startWeapon}`);
+    assert.ok(ins.soundOrgan && ins.soundPrinciple && ins.funFact, `${ins.id} 缺少生態欄位`);
+    assert.ok(ins.habitat && ins.diet && ins.lifeCycle && ins.listenTip && ins.cultureNote, `${ins.id} 缺少進階圖鑑知識欄位`);
+  }
+  assert.equal(Data.ENCYCLOPEDIA_TOPICS.length, 5);
+  assert.equal(Data.QUIZZES.length, 10);
+  for (const q of Data.QUIZZES) {
+    assert.equal(q.options.length, 4, `${q.id} 應有 4 個選項`);
+    assert.ok(q.answer >= 0 && q.answer < 4, `${q.id} 答案索引無效`);
+    assert.ok(q.explanation && q.reward > 0, `${q.id} 缺少詳解或獎勵`);
+  }
+  for (const w of Data.WEAPONS) {
+    assert.equal(w.stats.length, 5, `${w.id} 等級數不為 5`);
+    assert.ok(w.evolution && w.evolution.stats, `${w.id} 缺少進化定義`);
+    const pas = Data.PASSIVE_MAP[w.pairPassive];
+    assert.ok(pas, `${w.id} 配對被動不存在: ${w.pairPassive}`);
+  }
+  for (const ev of Data.EVENTS) {
+    assert.ok(Data.ENEMIES[ev.enemy], `事件敵人不存在: ${ev.enemy}`);
+  }
+});
+
+test('DOM ID 交叉驗證：ui.js 與 main.js 使用的所有 ID 皆存在於 index.html', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+  const sources = ['js/auth.js', 'js/ui.js', 'js/main.js']
+    .map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8'))
+    .join('\n');
+  const refIds = new Set([
+    ...[...sources.matchAll(/\$\('([^']+)'\)/g)].map((m) => m[1]),
+    ...[...sources.matchAll(/getElementById\('([^']+)'\)/g)].map((m) => m[1]),
+  ]);
+  const missing = [...refIds].filter((id) => !htmlIds.has(id));
+  assert.deepEqual(missing, [], `index.html 缺少以下 ID: ${missing.join(', ')}`);
+});
+
+test('存檔、強化、轉蛋保底與成就邏輯驗證', () => {
+  Storage.reset();
+  const s = Storage.get();
+  const defaultUnlocked = Data.INSECTS.filter((x) => x.unlockedByDefault).length;
+  assert.equal(defaultUnlocked, 5, '預設僅能解鎖基本 5 隻鳴蟲');
+  assert.equal(s.unlockedInsects.length, 5);
+  assert.equal(Data.GACHA_PITY_THRESHOLD, 5, '保底門檻應為 5 抽');
+  assert.equal(Storage.unlockInsect('black_kong').ok, false, '非基本角色不可直接購買');
+  assert.equal(Storage.unlockInsect('black_kong').reason, 'gacha_only');
+  const startCoins = s.coins;
+
+  // 購買強化
+  const upgRes = Storage.buyMetaUpgrade('m_might');
+  assert.equal(upgRes.ok, true);
+  assert.equal(Storage.get().metaUpgrades.m_might, 1);
+  assert.equal(Storage.getMetaBonuses().might, 0.08);
+  assert.ok(Storage.get().coins < startCoins);
+
+  // 補給音幣測試 5 連抽保底必出至少 1 位新角色
+  Storage.get().coins = 1000;
+  const gRes = Storage.rollGacha(5, () => 0.99);
+  assert.equal(gRes.ok, true);
+  assert.equal(gRes.results.length, 5);
+  assert.ok(gRes.results.some((r) => r.type === 'insect'), '單次五連抽保底必出至少 1 位新角色');
+  assert.ok(Storage.get().unlockedInsects.length >= 6);
+
+  // 標記試聽與成就領獎
+  for (const ins of Data.INSECTS.slice(0, 5)) Storage.markListened(ins.id);
+  const claimable = Storage.getClaimableAchievements().map((a) => a.id);
+  assert.ok(claimable.includes('listen_5'), '應可領取 listen_5 成就');
+  const claimed = Storage.claimAllAchievements();
+  assert.ok(claimed.total >= 70);
+});
+
+test('完整 310 秒 Headless 實戰模擬（含升級、金色進化、中 Boss 與大 Boss）', () => {
+  Storage.reset();
+  let bossEvents = [];
+  let victoryTriggered = false;
+  let gameOverTriggered = false;
+
+  const engine = Engine.createEngine({
+    onLevelUp: (choices) => {
+      // 優先選擇進化卡
+      const evo = choices.find((c) => c.type === 'evolve') || choices[0];
+      engine.applyChoice(evo);
+    },
+    onChest: () => {
+      engine.resume();
+    },
+    onBossWarn: (text, type) => {
+      bossEvents.push({ time: engine.getState().elapsed, text, type });
+    },
+    onVictory: () => { victoryTriggered = true; },
+    onGameOver: () => { gameOverTriggered = true; },
+  });
+
+  engine.startRun('cicada', 'normal');
+  const st = engine.getState();
+
+  // 手動驗證金色大合奏進化條件觸發
+  st.weapons[0].level = 5;
+  st.passives.push({ id: 'p_area', level: 1 });
+  const evoChoices = engine.generateLevelUpChoices();
+  assert.equal(evoChoices[0].type, 'evolve', 'Lv.5 武器 + 配對被動必須推出金色進化卡');
+  engine.applyChoice(evoChoices[0]);
+  assert.equal(st.weapons[0].evolved, true, '進化卡應成功進化武器');
+  assert.equal(st.evolutions, 1);
+
+  // 為了確保 310 秒模擬完整跑完而不提早陣亡，模擬高技巧走位並給予充足生命
+  st.player.maxHp = 9999;
+  st.player.hp = 9999;
+
+  const dt = 0.05; // 20Hz 模擬
+  const totalSteps = Math.ceil(310 / dt);
+  for (let i = 0; i < totalSteps; i++) {
+    // 模擬繞圈走位
+    const phase = i % 160;
+    engine.setKey('KeyD', phase < 40);
+    engine.setKey('KeyS', phase >= 40 && phase < 80);
+    engine.setKey('KeyA', phase >= 80 && phase < 120);
+    engine.setKey('KeyW', phase >= 120);
+    engine.step(dt);
+    assert.ok(Number.isFinite(st.player.x) && Number.isFinite(st.player.y), '玩家座標出現 NaN');
+    assert.ok(Number.isFinite(st.player.hp), '玩家 HP 出現 NaN');
+    if (st.ended) break;
+  }
+
+  assert.equal(gameOverTriggered, false, '不應異常落敗');
+  assert.ok(st.elapsed >= 300 || victoryTriggered, `模擬應至少推進至 300 秒，目前 ${st.elapsed}`);
+  assert.ok(bossEvents.some((e) => e.text.includes('虎頭蜂')), '3:00 中 Boss 虎頭蜂必須登場');
+  assert.ok(bossEvents.some((e) => e.text.includes('巨蟾王')), '5:00 最終 Boss 巨蟾王必須登場');
+  assert.ok(st.kills > 0, `應擊敗敵人，目前 kills=${st.kills}`);
+  assert.ok((st.weaponDamage.sonic_ring || 0) > 0, '主力招式應累計傷害');
+});
+
+test('第二輪重開迴圈驗證（結算回主選單後開新局 & 直接再來一場）', () => {
+  let nextRafId = 1;
+  const rafQueue = new Map();
+  let drawBgCalls = 0;
+
+  const mockCtx = {
+    save() {}, restore() {}, translate() {}, scale() {}, rotate() {},
+    setTransform() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {},
+    arc() {}, ellipse() {}, rect() {}, fill() {}, stroke() {}, fillRect() {},
+    strokeRect() {}, clearRect() {}, fillText() {}, strokeText() {},
+    quadraticCurveTo() {}, arcTo() {},
+    createRadialGradient() { return { addColorStop() {} }; },
+    globalAlpha: 1, fillStyle: '', strokeStyle: '', lineWidth: 1,
+    lineCap: 'round', lineJoin: 'round', font: '', textAlign: 'center', textBaseline: 'middle',
+  };
+  const mockCanvas = {
+    width: 0,
+    height: 0,
+    style: {},
+    getContext: () => mockCtx,
+    addEventListener() {},
+  };
+
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/sprites.js', 'js/engine.js']);
+  sb.requestAnimationFrame = (cb) => {
+    const id = nextRafId++;
+    rafQueue.set(id, cb);
+    return id;
+  };
+  sb.cancelAnimationFrame = (id) => {
+    rafQueue.delete(id);
+  };
+  sb.innerWidth = 960;
+  sb.innerHeight = 600;
+  sb.devicePixelRatio = 1;
+  const origDrawBg = sb.MCS.Sprites.drawBackground;
+  sb.MCS.Sprites.drawBackground = function (...args) {
+    drawBgCalls += 1;
+    return origDrawBg.apply(this, args);
+  };
+
+  function flushFrame(ts) {
+    const entries = [...rafQueue.entries()];
+    rafQueue.clear();
+    for (const [, cb] of entries) cb(ts);
+  }
+
+  sb.MCS.Storage.reset();
+  const engine = sb.MCS.Engine.createEngine({ canvas: mockCanvas });
+  engine.startRun('cicada', 'normal');
+  engine.startLoop();
+
+  assert.ok(rafQueue.size === 1, '第一輪應啟動 1 個 rAF 迴圈');
+  flushFrame(100);
+  flushFrame(140);
+  assert.ok(engine.getState().elapsed > 0, '第一輪時間應前進');
+
+  // 模擬玩家陣亡並點「回主選單」（呼叫 stop）
+  engine.getState().ended = true;
+  engine.getState().paused = true;
+  engine.getState().player.hp = 0;
+  engine.setKey('KeyD', true);
+  engine.stop();
+  assert.equal(engine.getState(), null, 'stop 後 state 應清空');
+  assert.equal(rafQueue.size, 0, 'stop 後應取消 rAF');
+
+  // 開啟第二輪（不額外手動呼叫 startLoop）
+  const drawsBefore = drawBgCalls;
+  engine.startRun('cricket', 'normal');
+  assert.equal(rafQueue.size, 1, '第二輪 startRun 必須重新啟動 rAF 迴圈');
+  const st2 = engine.getState();
+  assert.equal(st2.ended, false);
+  assert.equal(st2.paused, false);
+  assert.equal(st2.elapsed, 0);
+  assert.equal(st2.player.hp, st2.player.maxHp);
+  assert.ok(drawBgCalls > drawsBefore, '第二輪開始時應立即重繪清除上一輪殘影');
+
+  flushFrame(1000);
+  flushFrame(1040);
+  flushFrame(1080);
+  assert.ok(st2.elapsed > 0, '第二輪 rAF 應持續推進時間');
+  assert.equal(st2.player.x, 0, '第二輪應清空第一輪殘留的按鍵輸入');
+
+  // 模擬結算直接點「再來一場」（不經 stop）
+  st2.ended = true;
+  st2.paused = true;
+  st2.kills = 77;
+  engine.startRun('katydid', 'normal');
+  const st3 = engine.getState();
+  assert.equal(rafQueue.size, 1, '直接再來一場不應重複排程多個 rAF 迴圈');
+  assert.equal(st3.ended, false);
+  assert.equal(st3.paused, false);
+  assert.equal(st3.kills, 0);
+  assert.equal(st3.insectId, 'katydid');
+  flushFrame(2000);
+  flushFrame(2050);
+  assert.ok(st3.elapsed > 0, '第三輪時間應正常前進');
+});
+
+async function testAsync(name, fn) {
+  try {
+    await fn();
+    results.push({ name, ok: true });
+    console.log('✅ ' + name);
+  } catch (err) {
+    results.push({ name, ok: false, err });
+    console.error('❌ ' + name + '\n   ' + err.message);
+  }
+}
+
+await testAsync('離線模式班級座號登入與個別帳號存檔隔離（50101 / 50102）', async () => {
+  const store = new Map();
+  const mockLocalStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+  };
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/auth.js']);
+  sb.localStorage = mockLocalStorage;
+  sb.location = { protocol: 'file:' };
+
+  await sb.MCS.Auth.init();
+  assert.equal(sb.MCS.Auth.getStatus().mode, 'offline');
+  assert.equal(sb.MCS.Auth.isAuthenticated(), false);
+
+  // 錯誤密碼應被擋下
+  const badPw = await sb.MCS.Auth.loginWithCredentials('50101', '9999');
+  assert.equal(badPw.ok, false);
+
+  // 登入 50101 並修改音幣
+  const ok1 = await sb.MCS.Auth.loginWithCredentials('50101', '0000');
+  assert.equal(ok1.ok, true);
+  assert.equal(ok1.user.displayName, '五年 1 班 1 號');
+  sb.MCS.Storage.get().coins = 888;
+  sb.MCS.Storage.save();
+
+  // 切換登入 50102，應為獨立預設值
+  await sb.MCS.Auth.logout();
+  const ok2 = await sb.MCS.Auth.loginWithCredentials('50102', '0000');
+  assert.equal(ok2.ok, true);
+  assert.equal(ok2.user.displayName, '五年 1 班 2 號');
+  assert.equal(sb.MCS.Storage.get().coins, 120);
+  sb.MCS.Storage.get().coins = 333;
+  sb.MCS.Storage.save();
+
+  // 切回 50101 應還原 888 音幣
+  const ok3 = await sb.MCS.Auth.loginWithCredentials('50101', '0000');
+  assert.equal(ok3.ok, true);
+  assert.equal(sb.MCS.Storage.get().coins, 888);
+});
+
+test('28 位角色渲染無例外 & 6 種新攻擊招式與金色進化實戰測試', () => {
+  const mockCtx = {
+    save() {}, restore() {}, translate() {}, scale() {}, rotate() {},
+    setTransform() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {},
+    arc() {}, ellipse() {}, rect() {}, fill() {}, stroke() {}, fillRect() {},
+    strokeRect() {}, clearRect() {}, fillText() {}, strokeText() {},
+    quadraticCurveTo() {}, arcTo() {},
+    createRadialGradient() { return { addColorStop() {} }; },
+    globalAlpha: 1, fillStyle: '', strokeStyle: '', lineWidth: 1,
+    lineCap: 'round', lineJoin: 'round', font: '', textAlign: 'center', textBaseline: 'middle',
+  };
+  const mockCanvas = { width: 960, height: 600, style: {}, getContext: () => mockCtx, addEventListener() {} };
+
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/sprites.js', 'js/engine.js']);
+  for (const ins of sb.MCS.Data.INSECTS) {
+    sb.MCS.Sprites.drawInsect(mockCtx, ins.id, 100, 100, 1, 0.5, {});
+  }
+
+  const newWeapons = ['iron_fist', 'chili_flame', 'purple_lightning', 'kunai_fan', 'ice_shave', 'whirlwind_kick'];
+  for (const wid of newWeapons) {
+    for (const evolved of [false, true]) {
+      const engine = sb.MCS.Engine.createEngine({ canvas: mockCanvas });
+      engine.startRun('pinghe_gold', 'normal');
+      const st = engine.getState();
+      st.weapons = [{ id: wid, level: 5, evolved, timer: 0.01 }];
+      st.weaponDamage = { [wid]: 0 };
+      st.player.maxHp = 9999;
+      st.player.hp = 9999;
+      // 在玩家附近生成敵群
+      for (let i = 0; i < 6; i++) {
+        engine.spawnEnemy('caterpillar', false, { x: 80 + i * 24, y: (i % 2 === 0 ? 1 : -1) * 20 });
+      }
+      for (let stepIdx = 0; stepIdx < 40; stepIdx++) {
+        engine.step(0.05);
+      }
+      assert.ok((st.weaponDamage[wid] || 0) > 0, `招式 ${wid} (evolved=${evolved}) 應造成傷害`);
+      assert.ok(Number.isFinite(st.player.hp), `招式 ${wid} 模擬出現 NaN`);
+      engine.render();
+    }
+  }
+});
+
+test('主動結束結算金幣與技能合成表解鎖紀錄驗證', () => {
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/engine.js']);
+  sb.MCS.Storage.reset();
+  const baseCoins = sb.MCS.Storage.get().coins;
+  assert.equal(sb.MCS.Storage.get().discoveredEvolutions.length, 0);
+
+  const engine = sb.MCS.Engine.createEngine({});
+  engine.startRun('cicada', 'normal');
+  const st = engine.getState();
+
+  // 1. 透過升級選卡進化 sonic_ring
+  st.weapons = [{ id: 'sonic_ring', level: 5, evolved: false, timer: 1 }];
+  st.passives = [{ id: 'p_area', level: 1 }];
+  const evoChoices = engine.generateLevelUpChoices();
+  assert.equal(evoChoices[0].type, 'evolve');
+  engine.applyChoice(evoChoices[0]);
+  assert.ok(sb.MCS.Storage.get().discoveredEvolutions.includes('sonic_ring'));
+
+  // 2. 透過寶箱進化 iron_fist
+  st.weapons.push({ id: 'iron_fist', level: 5, evolved: false, timer: 1 });
+  st.passives.push({ id: 'p_might', level: 1 });
+  const chestRes = engine.openChest();
+  assert.ok(chestRes.rewards.some((r) => r.type === 'evolve'));
+  assert.ok(sb.MCS.Storage.get().discoveredEvolutions.includes('iron_fist'));
+  assert.equal(sb.MCS.Storage.get().discoveredEvolutions.length, 2);
+
+  // 3. 主動結束結算金音幣且防重複入帳
+  st.coins = 85;
+  st.kills = 12;
+  const summary = engine.finishRunEarly();
+  assert.ok(summary);
+  assert.equal(summary.quitEarly, true);
+  assert.equal(summary.coins, 85);
+  assert.equal(st.ended, true);
+  assert.equal(engine.finishRunEarly(), null, '不可重複結算同一輪');
+
+  sb.MCS.Storage.recordRunResult(summary);
+  assert.equal(sb.MCS.Storage.get().coins, baseCoins + 85);
+  assert.equal(sb.MCS.Storage.get().totalKills, 12);
+
+  // 重載後仍保留技能合成紀錄
+  sb.MCS.Storage.load();
+  const savedEvos = Array.from(sb.MCS.Storage.get().discoveredEvolutions).sort();
+  assert.deepEqual(savedEvos, ['iron_fist', 'sonic_ring']);
+});
+
+test('鳴蟲知識問答給獎、防重複領幣與存檔保留驗證', () => {
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js']);
+  sb.MCS.Storage.reset();
+  const q1 = sb.MCS.Data.QUIZZES[0];
+  const coins0 = sb.MCS.Storage.get().coins;
+
+  const wrongIdx = (q1.answer + 1) % 4;
+  const rWrong = sb.MCS.Storage.answerQuiz(q1.id, wrongIdx);
+  assert.equal(rWrong.correct, false);
+  assert.equal(sb.MCS.Storage.get().coins, coins0);
+
+  const rRight1 = sb.MCS.Storage.answerQuiz(q1.id, q1.answer);
+  assert.equal(rRight1.correct, true);
+  assert.equal(rRight1.newlyRewarded, true);
+  assert.equal(sb.MCS.Storage.get().coins, coins0 + q1.reward);
+
+  const rRight2 = sb.MCS.Storage.answerQuiz(q1.id, q1.answer);
+  assert.equal(rRight2.correct, true);
+  assert.equal(rRight2.newlyRewarded, false);
+  assert.equal(sb.MCS.Storage.get().coins, coins0 + q1.reward, '同一題不可重複給幣');
+
+  sb.MCS.Storage.load();
+  assert.ok(sb.MCS.Storage.get().answeredQuizzes.includes(q1.id));
+});
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n結果：${results.length - failed.length}/${results.length} 通過`);
+if (failed.length > 0) process.exit(1);

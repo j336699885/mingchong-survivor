@@ -1,0 +1,14 @@
+{
+  "name": "mingchong-survivor",
+  "version": "1.0.0",
+  "description": "鳴蟲倖存者：夏夜大合奏（支援班級座號免申請登入與個別帳號自動存檔）",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node --no-warnings server/index.js",
+    "test": "node --no-warnings tests/verify.mjs && node --no-warnings tests/auth.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.14.0"
+  }
+}

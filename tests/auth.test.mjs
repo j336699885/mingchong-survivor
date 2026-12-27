@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { createAppServer, validateAccount, formatDisplayName } from '../server/index.js';
+
+async function listen(server) {
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      resolve(server.address().port);
+    });
+  });
+}
+
+function extractCookie(setCookieHeader, name) {
+  const list = Array.isArray(setCookieHeader) ? setCookieHeader : setCookieHeader ? [setCookieHeader] : [];
+  for (const item of list) {
+    const first = item.split(';')[0];
+    if (first.startsWith(`${name}=`)) return first;
+  }
+  return '';
+}
+
+async function runTests() {
+  // 1. 帳號格式驗證
+  assert.equal(validateAccount('50101'), '50101');
+  assert.equal(validateAccount('10101'), '10101');
+  assert.equal(validateAccount('61230'), '61230');
+  assert.equal(validateAccount('90305'), '90305');
+  assert.equal(formatDisplayName('50101'), '五年 1 班 1 號');
+  assert.equal(formatDisplayName('61230'), '六年 12 班 30 號');
+  for (const bad of ['', '5010', '501011', '00101', '50001', '50100', 'abcde']) {
+    assert.equal(validateAccount(bad), null, `應拒絕非法帳號: ${bad}`);
+  }
+  console.log('✅ 班級座號帳號格式驗證與名稱轉換通過');
+
+  // 2. 後端登入、密碼檢查、多帳號存檔隔離
+  const app = createAppServer({ port: 0, dbPath: ':memory:' });
+  const port = await listen(app.server);
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  async function login(account, password) {
+    const res = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ account, password }),
+    });
+    const data = await res.json();
+    const setCookie = res.headers.getSetCookie ? res.headers.getSetCookie() : res.headers.get('set-cookie');
+    return { status: res.status, data, cookie: extractCookie(setCookie, 'mcs_sid') };
+  }
+
+  try {
+    // 非法帳號
+    const badAcc = await login('50001', '0000');
+    assert.equal(badAcc.status, 400);
+    assert.equal(badAcc.data.ok, false);
+
+    // 錯誤密碼
+    const badPw = await login('50101', '1234');
+    assert.equal(badPw.status, 401);
+    assert.equal(badPw.data.ok, false);
+    console.log('✅ 非法帳號 (400) 與錯誤密碼 (401) 檢查通過');
+
+    // 未登入存取存檔必須 401
+    const unauthSave = await fetch(`${baseUrl}/api/save`);
+    assert.equal(unauthSave.status, 401);
+    console.log('✅ 未登入存取 /api/save 回傳 401');
+
+    // 學生 50101 登入並存檔
+    const loginA = await login('50101', '0000');
+    assert.equal(loginA.status, 200);
+    assert.equal(loginA.data.user.account, '50101');
+    assert.equal(loginA.data.user.displayName, '五年 1 班 1 號');
+    assert.ok(loginA.cookie, '應核發 mcs_sid HttpOnly cookie');
+
+    const saveA = { coins: 777, bestKills: 420, selectedInsect: 'kingcricket' };
+    const putA = await fetch(`${baseUrl}/api/save`, {
+      method: 'PUT',
+      headers: { Cookie: loginA.cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ save: saveA }),
+    });
+    assert.equal(putA.status, 200);
+    const getA = await (await fetch(`${baseUrl}/api/save`, { headers: { Cookie: loginA.cookie } })).json();
+    assert.deepEqual(getA.save, saveA);
+    console.log('✅ 50101 登入與個別存檔讀寫通過');
+
+    // 登出後舊 Cookie 失效
+    await fetch(`${baseUrl}/api/auth/logout`, { method: 'POST', headers: { Cookie: loginA.cookie } });
+    const afterLogout = await fetch(`${baseUrl}/api/save`, { headers: { Cookie: loginA.cookie } });
+    assert.equal(afterLogout.status, 401);
+    console.log('✅ 登出後舊 Session 立即失效');
+
+    // 學生 50102 登入確認隔離
+    const loginB = await login('50102', '0000');
+    assert.equal(loginB.status, 200);
+    assert.equal(loginB.data.user.displayName, '五年 1 班 2 號');
+    const getBInit = await (await fetch(`${baseUrl}/api/save`, { headers: { Cookie: loginB.cookie } })).json();
+    assert.equal(getBInit.save, null, '50102 不應讀到 50101 的存檔');
+
+    const saveB = { coins: 120, bestKills: 15, selectedInsect: 'bellcricket' };
+    await fetch(`${baseUrl}/api/save`, {
+      method: 'PUT',
+      headers: { Cookie: loginB.cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ save: saveB }),
+    });
+
+    // 50101 重新登入仍還原原進度
+    const loginA2 = await login('50101', '0000');
+    const getA2 = await (await fetch(`${baseUrl}/api/save`, { headers: { Cookie: loginA2.cookie } })).json();
+    assert.deepEqual(getA2.save, saveA, '50101 重新登入必須還原專屬存檔');
+    console.log('✅ 多帳號存檔完全隔離且重新登入可完整還原');
+
+    // 靜態檔白名單
+    const srvRes = await fetch(`${baseUrl}/server/db.js`);
+    assert.equal(srvRes.status, 404);
+    console.log('✅ 靜態檔白名單已阻擋 server/ 存取');
+  } finally {
+    await app.close();
+  }
+}
+
+runTests()
+  .then(() => {
+    console.log('\n結果：班級座號登入與個別帳號存檔測試全部通過！');
+  })
+  .catch((err) => {
+    console.error('❌ 測試失敗：', err);
+    process.exit(1);
+  });

@@ -1,0 +1,263 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { APP_ROOT, getConfig } from './env.js';
+import { createDb } from './db.js';
+
+const SESSION_COOKIE = 'mcs_sid';
+const MAX_SAVE_BYTES = 64 * 1024;
+const MAX_AUTH_BYTES = 4 * 1024;
+const DEFAULT_PASSWORD = '0000';
+const ACCOUNT_RE = /^[1-9](?:0[1-9]|[1-9]\d)(?:0[1-9]|[1-9]\d)$/;
+const GRADE_LABELS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+};
+
+export function validateAccount(raw) {
+  const account = String(raw || '').trim();
+  return ACCOUNT_RE.test(account) ? account : null;
+}
+
+export function formatDisplayName(account) {
+  const acc = validateAccount(account);
+  if (!acc) return '';
+  const grade = Number(acc[0]);
+  const cls = Number(acc.slice(1, 3));
+  const seat = Number(acc.slice(3, 5));
+  return `${GRADE_LABELS[grade] || grade}年 ${cls} 班 ${seat} 號`;
+}
+
+function parseCookies(header) {
+  const out = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch (_) {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+function isSecureRequest(req) {
+  if (req.socket && req.socket.encrypted) return true;
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  return proto === 'https';
+}
+
+function buildCookie(name, value, opts = {}) {
+  const parts = [`${name}=${encodeURIComponent(value)}`, 'Path=/', 'HttpOnly', 'SameSite=Lax'];
+  if (opts.maxAge !== undefined) parts.push(`Max-Age=${opts.maxAge}`);
+  if (opts.secure) parts.push('Secure');
+  return parts.join('; ');
+}
+
+function sendJson(res, status, data, extraHeaders = {}) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...extraHeaders,
+  });
+  res.end(body);
+}
+
+function readBody(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(Object.assign(new Error('Payload too large'), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+function resolveStaticPath(pathname) {
+  let clean;
+  try {
+    clean = decodeURIComponent(pathname);
+  } catch (_) {
+    return null;
+  }
+  if (clean === '/' || clean === '') clean = '/index.html';
+  if (clean.includes('\0') || clean.includes('..') || clean.includes('\\')) return null;
+
+  // 嚴格白名單：只允許根目錄 index.html 與 css/、js/ 靜態資源
+  const isAllowed =
+    clean === '/index.html' ||
+    clean.startsWith('/css/') ||
+    clean.startsWith('/js/');
+  if (!isAllowed) return null;
+
+  const fullPath = path.resolve(APP_ROOT, '.' + clean);
+  if (!fullPath.startsWith(APP_ROOT + path.sep)) return null;
+  return fullPath;
+}
+
+export function createAppServer(customConfig) {
+  const config = customConfig || getConfig();
+  const db = createDb(config.dbPath);
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const host = req.headers.host || `localhost:${config.port}`;
+      const url = new URL(req.url || '/', `http://${host}`);
+      const pathname = url.pathname;
+      const cookies = parseCookies(req.headers.cookie);
+      const sid = cookies[SESSION_COOKIE] || '';
+      const secure = isSecureRequest(req);
+
+      // 認證狀態
+      if (pathname === '/api/auth/status' && req.method === 'GET') {
+        const user = db.getSessionUser(sid);
+        return sendJson(res, 200, {
+          authenticated: Boolean(user),
+          user,
+        });
+      }
+
+      // 班級座號登入（免申請，密碼統一為 0000）
+      if (pathname === '/api/auth/login' && req.method === 'POST') {
+        const raw = await readBody(req, MAX_AUTH_BYTES);
+        let parsed;
+        try {
+          parsed = JSON.parse(raw);
+        } catch (_) {
+          return sendJson(res, 400, { ok: false, error: '請求格式錯誤' });
+        }
+        const account = validateAccount(parsed && parsed.account);
+        if (!account) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: '帳號格式錯誤：請輸入 5 位數班級＋座號（例如五年一班 1 號為 50101）',
+          });
+        }
+        const password = String((parsed && parsed.password) || '');
+        if (password !== DEFAULT_PASSWORD) {
+          return sendJson(res, 401, {
+            ok: false,
+            error: '密碼錯誤（統一密碼為 0000）',
+          });
+        }
+
+        db.purgeExpired();
+        const displayName = formatDisplayName(account);
+        const user = db.upsertUser(account, displayName);
+        if (sid) db.deleteSession(sid);
+        const session = db.createSession(user.account);
+        const cookie = buildCookie(SESSION_COOKIE, session.sid, {
+          maxAge: 14 * 24 * 60 * 60,
+          secure,
+        });
+        return sendJson(res, 200, { ok: true, user }, { 'Set-Cookie': cookie });
+      }
+
+      // 登出
+      if (pathname === '/api/auth/logout' && req.method === 'POST') {
+        if (sid) db.deleteSession(sid);
+        const clearCookie = buildCookie(SESSION_COOKIE, '', { maxAge: 0, secure });
+        return sendJson(res, 200, { ok: true }, { 'Set-Cookie': clearCookie });
+      }
+
+      // 讀取個別帳號雲端存檔
+      if (pathname === '/api/save' && req.method === 'GET') {
+        const user = db.getSessionUser(sid);
+        if (!user) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+        const data = db.getSave(user.account);
+        return sendJson(res, 200, { ok: true, save: data.save, updatedAt: data.updatedAt });
+      }
+
+      // 寫入個別帳號雲端存檔
+      if (pathname === '/api/save' && req.method === 'PUT') {
+        const user = db.getSessionUser(sid);
+        if (!user) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+        const raw = await readBody(req, MAX_SAVE_BYTES);
+        let parsed;
+        try {
+          parsed = JSON.parse(raw);
+        } catch (_) {
+          return sendJson(res, 400, { ok: false, error: 'invalid_json' });
+        }
+        const saveObj = parsed && typeof parsed === 'object' && parsed.save && typeof parsed.save === 'object'
+          ? parsed.save
+          : parsed;
+        if (!saveObj || typeof saveObj !== 'object' || Array.isArray(saveObj)) {
+          return sendJson(res, 400, { ok: false, error: 'invalid_save_format' });
+        }
+        const saved = db.upsertSave(user.account, saveObj);
+        return sendJson(res, 200, { ok: true, updatedAt: saved.updatedAt });
+      }
+
+      // 靜態檔案
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        const filePath = resolveStaticPath(pathname);
+        if (!filePath || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+          return sendJson(res, 404, { error: 'not_found' });
+        }
+        const ext = path.extname(filePath).toLowerCase();
+        const content = fs.readFileSync(filePath);
+        res.writeHead(200, {
+          'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+          'Cache-Control': 'no-cache',
+        });
+        res.end(req.method === 'HEAD' ? undefined : content);
+        return;
+      }
+
+      return sendJson(res, 404, { error: 'not_found' });
+    } catch (err) {
+      if (err && err.status === 413) {
+        return sendJson(res, 413, { ok: false, error: 'payload_too_large' });
+      }
+      console.error('[SERVER]', err);
+      return sendJson(res, 500, { ok: false, error: 'internal_error' });
+    }
+  });
+
+  return {
+    server,
+    db,
+    config,
+    close: () =>
+      new Promise((resolve) => {
+        server.close(() => {
+          db.close();
+          resolve();
+        });
+      }),
+  };
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const config = getConfig();
+  const app = createAppServer(config);
+  app.server.listen(config.port, () => {
+    console.log(`《鳴蟲倖存者：夏夜大合奏》伺服器已啟動：http://localhost:${config.port}`);
+    console.log('已啟用班級座號登入（例如五年一班 1 號：50101，統一密碼：0000）');
+  });
+}

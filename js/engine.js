@@ -1,0 +1,2094 @@
+/* global window */
+(function (root) {
+  'use strict';
+
+  const MCS = (root.MCS = root.MCS || {});
+
+  const MAX_ENEMIES = 120;
+  const MAX_GEMS = 180;
+  const MAX_FLOATING_TEXT = 48;
+
+  function distSq(ax, ay, bx, by) {
+    const dx = ax - bx;
+    const dy = ay - by;
+    return dx * dx + dy * dy;
+  }
+
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+
+  function createEngine(options) {
+    const opts = options || {};
+    const onLevelUp = opts.onLevelUp || (() => {});
+    const onChest = opts.onChest || (() => {});
+    const onGameOver = opts.onGameOver || (() => {});
+    const onVictory = opts.onVictory || (() => {});
+    const onBossWarn = opts.onBossWarn || (() => {});
+    const onHud = opts.onHud || (() => {});
+    const canvas = opts.canvas || null;
+    const ctx = canvas ? canvas.getContext('2d') : null;
+
+    let state = null;
+    let rafId = null;
+    let lastTs = 0;
+    let hudTimer = 0;
+    let viewW = 960;
+    let viewH = 600;
+
+    // 輸入狀態
+    const keys = {};
+    const joy = {
+      active: false,
+      pointerId: null,
+      originX: 0,
+      originY: 0,
+      dx: 0,
+      dy: 0,
+      maxR: 54,
+    };
+
+    function getAudio() {
+      return MCS.Audio || {
+        playGem() {}, playHit() {}, playPlayerHurt() {}, playLevelUp() {},
+        playEvolve() {}, playChest() {}, playBossWarn() {}, playVictory() {},
+        playGameOver() {}, startBgm() {}, stopBgm() {},
+      };
+    }
+
+    function computeStats(s) {
+      const D = MCS.Data;
+      const base = D.INSECT_MAP[s.insectId].baseStats;
+      const meta = s.metaBonuses;
+
+      let maxHp = base.maxHp + meta.hp;
+      let speedMult = 1 + meta.speed;
+      let mightMult = 1 + meta.might;
+      let areaMult = 1;
+      let cdMult = 1;
+      let crit = base.crit;
+      let armor = base.armor;
+      let magnetMult = 1 + meta.magnet;
+      let xpMult = base.xpMult + meta.xpMult;
+      let regen = base.regen;
+      let luck = base.luck;
+
+      for (const p of s.passives) {
+        const def = D.PASSIVE_MAP[p.id];
+        if (!def) continue;
+        if (def.stat === 'area') areaMult += def.perLevel * p.level;
+        else if (def.stat === 'cooldown') cdMult += def.perLevel * p.level;
+        else if (def.stat === 'speed') speedMult += def.perLevel * p.level;
+        else if (def.stat === 'might') mightMult += def.perLevel * p.level;
+        else if (def.stat === 'armor') {
+          armor += def.perLevel * p.level;
+          maxHp += (def.bonusHp || 0) * p.level;
+        } else if (def.stat === 'magnet') magnetMult += def.perLevel * p.level;
+        else if (def.stat === 'luck') {
+          luck += def.perLevel * p.level;
+          crit += (def.bonusCrit || 0) * p.level;
+        } else if (def.stat === 'regen') {
+          regen += def.perLevel * p.level;
+          maxHp += (def.bonusHp || 0) * p.level;
+        }
+      }
+
+      const prevMax = s.player.maxHp || maxHp;
+      const bonusCap = Math.max(0, s.player.maxHp - Math.round(maxHp));
+      s.player.maxHp = Math.round(maxHp);
+      if (s.player.maxHp > prevMax) {
+        s.player.hp += s.player.maxHp - prevMax;
+      }
+      if (bonusCap > 0) {
+        // 若先前有測試/特殊效果提高 maxHp，不強制砍血量
+        s.player.maxHp = prevMax;
+      }
+      s.player.hp = Math.min(s.player.maxHp, s.player.hp);
+
+      s.stats = {
+        speed: base.speed * speedMult,
+        might: base.might * mightMult,
+        area: base.area * areaMult,
+        cooldown: Math.max(0.38, base.cooldown * cdMult),
+        crit: Math.min(0.85, crit),
+        armor,
+        magnet: base.magnet * magnetMult,
+        xpMult,
+        regen,
+        luck,
+        levelHealPct: base.levelHealPct || 0,
+      };
+    }
+
+    function clearInput() {
+      for (const k of Object.keys(keys)) keys[k] = false;
+      joy.active = false;
+      joy.pointerId = null;
+      joy.dx = 0;
+      joy.dy = 0;
+    }
+
+    function startRun(insectId, modeId) {
+      const D = MCS.Data;
+      const insId = D.INSECT_MAP[insectId] ? insectId : 'cicada';
+      const mode = D.MODE_MAP[modeId] || D.GAME_MODES[0];
+      const ins = D.INSECT_MAP[insId];
+      const metaBonuses = MCS.Storage ? MCS.Storage.getMetaBonuses() : { might: 0, hp: 0, speed: 0, magnet: 0, xpMult: 0, rerolls: 1 };
+
+      clearInput();
+      lastTs = 0;
+      hudTimer = 0;
+
+      state = {
+        running: true,
+        paused: false,
+        ended: false,
+        victoryPrompted: false,
+        modeId: mode.id,
+        mode,
+        insectId: insId,
+        metaBonuses,
+        elapsed: 0,
+        kills: 0,
+        coins: 0,
+        bossesDefeated: 0,
+        evolutions: 0,
+        level: 1,
+        xp: 0,
+        xpNext: D.getXpRequired(1),
+        rerollsLeft: metaBonuses.rerolls,
+        spawnTimer: 0.4,
+        lanternTimer: 8,
+        firedEvents: {},
+        gemCombo: 0,
+        gemComboTimer: 0,
+        screenShake: 0,
+        hitStop: 0,
+        player: {
+          x: 0,
+          y: 0,
+          facing: 1,
+          dirX: 1,
+          dirY: 0,
+          hp: ins.baseStats.maxHp + metaBonuses.hp,
+          maxHp: ins.baseStats.maxHp + metaBonuses.hp,
+          invuln: 0,
+          hitFlash: 0,
+          orbitAngle: 0,
+        },
+        weapons: [
+          { id: ins.startWeapon, level: 1, evolved: false, timer: 0.2 },
+        ],
+        passives: [],
+        weaponDamage: { [ins.startWeapon]: 0 },
+        enemies: [],
+        projectiles: [],
+        enemyBullets: [],
+        rings: [],
+        meteors: [],
+        tornadoes: [],
+        slashes: [],
+        zones: [],
+        lightnings: [],
+        kicks: [],
+        telegraphs: [],
+        props: [],
+        particles: [],
+        floatingTexts: [],
+        nextEnemyId: 1,
+        activeBoss: null,
+        pendingChoices: null,
+      };
+
+      computeStats(state);
+
+      // 開場放幾盞暖光燈籠與小音符讓第一秒就生動有趣
+      for (let i = 0; i < 6; i++) {
+        const ang = (Math.PI * 2 * i) / 6;
+        state.props.push({
+          kind: 'lantern',
+          x: Math.cos(ang) * 260,
+          y: Math.sin(ang) * 200,
+          hp: 20,
+          phase: i,
+        });
+      }
+
+      getAudio().startBgm();
+      emitHud();
+      if (canvas) {
+        render();
+        startLoop();
+      }
+      return state;
+    }
+
+    function continueEndless() {
+      if (!state) return;
+      clearInput();
+      lastTs = 0;
+      state.mode = Object.assign({}, state.mode, { endless: true });
+      state.paused = false;
+      state.ended = false;
+      emitHud();
+      if (canvas) {
+        startLoop();
+      }
+    }
+
+    function pause() {
+      if (!state) return;
+      state.paused = true;
+    }
+
+    function resume() {
+      if (!state || state.ended) return;
+      state.paused = false;
+      lastTs = 0;
+    }
+
+    function stop() {
+      clearInput();
+      if (state) state.running = false;
+      state = null;
+      lastTs = 0;
+      hudTimer = 0;
+      if (rafId !== null && typeof root.cancelAnimationFrame === 'function') {
+        root.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      getAudio().stopBgm();
+      if (canvas) {
+        render();
+      }
+    }
+
+    function addFloatingText(x, y, text, color, scale) {
+      if (!state) return;
+      if (state.floatingTexts.length >= MAX_FLOATING_TEXT) {
+        state.floatingTexts.shift();
+      }
+      state.floatingTexts.push({
+        x, y, text, color: color || '#fffef8', scale: scale || 1,
+        vy: -42, life: 0.65, maxLife: 0.65,
+      });
+    }
+
+    function addBurstParticles(x, y, color, count) {
+      if (!state || state.particles.length > 140) return;
+      const n = Math.min(count || 5, 16);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = 45 + Math.random() * 120;
+        state.particles.push({
+          x, y,
+          vx: Math.cos(a) * sp,
+          vy: Math.sin(a) * sp,
+          r: 2.5 + Math.random() * 3.5,
+          color: color || '#ffe066',
+          life: 0.3 + Math.random() * 0.25,
+          maxLife: 0.55,
+        });
+      }
+    }
+
+    function getNearestEnemies(x, y, count) {
+      const list = state.enemies.slice();
+      list.sort((a, b) => distSq(x, y, a.x, a.y) - distSq(x, y, b.x, b.y));
+      return list.slice(0, count);
+    }
+
+    function damageEnemy(enemy, rawDmg, weaponId, opts) {
+      if (!enemy || enemy.dead) return false;
+      const o = opts || {};
+      const isCrit = Math.random() < state.stats.crit;
+      const finalDmg = Math.max(1, Math.round(rawDmg * state.stats.might * (isCrit ? 1.8 : 1)));
+      enemy.hp -= finalDmg;
+      enemy.hitFlash = 0.1;
+
+      if (weaponId) {
+        state.weaponDamage[weaponId] = (state.weaponDamage[weaponId] || 0) + finalDmg;
+      }
+
+      if (o.knock && enemy.knockResist < 0.99) {
+        const dx = enemy.x - (o.srcX !== undefined ? o.srcX : state.player.x);
+        const dy = enemy.y - (o.srcY !== undefined ? o.srcY : state.player.y);
+        const len = Math.hypot(dx, dy) || 1;
+        const push = o.knock * (1 - enemy.knockResist) * 0.18;
+        enemy.x += (dx / len) * push;
+        enemy.y += (dy / len) * push;
+      }
+
+      if (o.slow) {
+        enemy.slowTimer = Math.max(enemy.slowTimer, o.slow);
+      }
+
+      if (o.healOnHit && state.player.hp < state.player.maxHp) {
+        state.player.hp = Math.min(state.player.maxHp, state.player.hp + o.healOnHit);
+      }
+
+      addFloatingText(
+        enemy.x + (Math.random() - 0.5) * 14,
+        enemy.y - enemy.radius * 0.8,
+        String(finalDmg) + (isCrit ? '!' : ''),
+        isCrit ? '#ffd166' : '#fffef8',
+        isCrit ? 1.25 : 0.95
+      );
+      getAudio().playHit();
+
+      if (enemy.hp <= 0) {
+        killEnemy(enemy);
+        return true;
+      }
+      return false;
+    }
+
+    function killEnemy(enemy) {
+      if (enemy.dead) return;
+      enemy.dead = true;
+      state.kills += 1;
+      addBurstParticles(enemy.x, enemy.y, enemy.color || '#ffe066', enemy.isBoss ? 18 : 5);
+
+      // 掉落經驗音符寶石
+      const tier = enemy.xp >= 6 ? 3 : enemy.xp >= 3 ? 2 : 1;
+      spawnGem(enemy.x, enemy.y, enemy.xp, tier);
+
+      // 音幣掉落
+      if (enemy.isBoss || enemy.isElite || Math.random() < 0.28 * state.stats.luck) {
+        const coinVal = Math.max(1, Math.round(enemy.coin * state.mode.coinMult));
+        state.props.push({
+          kind: 'coin',
+          x: enemy.x + (Math.random() - 0.5) * 18,
+          y: enemy.y + (Math.random() - 0.5) * 18,
+          value: coinVal,
+          phase: Math.random() * 6,
+        });
+      }
+
+      // 菁英／Boss 必掉樂譜寶箱
+      if (enemy.isElite || enemy.isBoss) {
+        state.props.push({
+          kind: 'chest',
+          x: enemy.x,
+          y: enemy.y,
+          phase: Math.random() * 6,
+        });
+      }
+
+      if (enemy.isBoss) {
+        state.bossesDefeated += 1;
+        state.screenShake = 0.45;
+        if (state.activeBoss && state.activeBoss.uid === enemy.uid) {
+          state.activeBoss = null;
+        }
+        // 擊敗最終巨蟾王且非無盡模式 → 勝利！
+        if (enemy.id === 'toad_king_boss' && !state.mode.endless && !state.victoryPrompted) {
+          state.victoryPrompted = true;
+          state.paused = true;
+          state.ended = true;
+          getAudio().playVictory();
+          onVictory(buildSummary(true));
+        }
+      }
+    }
+
+    function spawnGem(x, y, value, tier) {
+      if (state.props.filter((p) => p.kind === 'xp').length >= MAX_GEMS) {
+        // 合併到距離玩家最遠的既有寶石，確保物件數穩定
+        let oldest = null;
+        for (const p of state.props) {
+          if (p.kind === 'xp') {
+            oldest = p;
+            break;
+          }
+        }
+        if (oldest) {
+          oldest.value += value;
+          oldest.tier = 3;
+          return;
+        }
+      }
+      state.props.push({
+        kind: 'xp',
+        x, y,
+        value,
+        tier: tier || 1,
+        phase: Math.random() * 6,
+      });
+    }
+
+    function spawnEnemy(typeId, isElite, posOverride) {
+      const D = MCS.Data;
+      const def = D.ENEMIES[typeId];
+      if (!def) return null;
+      const wave = D.getWaveAt(state.elapsed);
+
+      let ex, ey;
+      if (posOverride) {
+        ex = posOverride.x;
+        ey = posOverride.y;
+      } else {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = Math.max(viewW, viewH) * 0.56 + 60 + Math.random() * 60;
+        ex = state.player.x + Math.cos(ang) * dist;
+        ey = state.player.y + Math.sin(ang) * dist;
+      }
+
+      // 動態時間倍率（無盡模式 5 分鐘後持續平滑成長）
+      const endlessFactor = state.elapsed > 300 ? 1 + (state.elapsed - 300) / 140 : 1;
+      const hpScale = wave.hpMult * state.mode.hpMult * endlessFactor * (isElite ? 3.8 : 1);
+      const dmgScale = state.mode.dmgMult * (isElite ? 1.35 : 1) * (state.elapsed > 300 ? 1 + (state.elapsed - 300) / 260 : 1);
+
+      const e = {
+        uid: state.nextEnemyId++,
+        id: def.id,
+        name: (isElite ? '菁英 ' : '') + def.name,
+        x: ex,
+        y: ey,
+        hp: Math.round(def.hp * hpScale),
+        maxHp: Math.round(def.hp * hpScale),
+        speed: def.speed * (isElite ? 1.1 : 1),
+        dmg: Math.round(def.dmg * dmgScale),
+        radius: def.radius * (isElite ? 1.25 : 1),
+        xp: def.xp * (isElite ? 4 : 1),
+        coin: def.coin * (isElite ? 4 : 1),
+        color: def.color,
+        knockResist: def.knockResist,
+        isBoss: Boolean(def.isBoss),
+        isElite: Boolean(isElite),
+        behavior: def.behavior || 'chase',
+        actionTimer: 2 + Math.random() * 2,
+        hitFlash: 0,
+        slowTimer: 0,
+        facing: 1,
+        phase: Math.random() * 6,
+        dead: false,
+      };
+      state.enemies.push(e);
+      if (e.isBoss) {
+        state.activeBoss = e;
+      }
+      return e;
+    }
+
+    // 觸發 8 種主動武器與 8 種金色大合奏進化
+    function fireWeapon(w) {
+      const def = MCS.Data.WEAPON_MAP[w.id];
+      if (!def) return;
+      const st = w.evolved ? def.evolution.stats : def.stats[w.level - 1];
+      const p = state.player;
+      const area = state.stats.area;
+
+      if (w.id === 'sonic_ring' || w.id === 'earth_drum') {
+        const isDrum = w.id === 'earth_drum';
+        for (let i = 0; i < st.count; i++) {
+          state.rings.push({
+            weaponId: w.id,
+            x: p.x,
+            y: p.y,
+            r: 12,
+            maxR: st.radius * area * (1 + i * 0.24),
+            dmg: st.dmg,
+            knock: st.knock,
+            slow: st.slow || 0,
+            color: w.evolved ? def.evolution.color : def.color,
+            thick: isDrum ? 14 : 9,
+            delay: i * 0.14,
+            hitIds: new Set(),
+          });
+        }
+      } else if (w.id === 'note_shot') {
+        const targets = getNearestEnemies(p.x, p.y, 1);
+        const baseAng = targets.length > 0
+          ? Math.atan2(targets[0].y - p.y, targets[0].x - p.x)
+          : Math.atan2(p.dirY, p.dirX);
+        const spread = st.spread || 0.16;
+        for (let i = 0; i < st.count; i++) {
+          const offset = (i - (st.count - 1) / 2) * spread;
+          const ang = baseAng + offset;
+          state.projectiles.push({
+            kind: 'note',
+            weaponId: w.id,
+            x: p.x,
+            y: p.y,
+            vx: Math.cos(ang) * st.speed,
+            vy: Math.sin(ang) * st.speed,
+            r: (w.evolved ? 13 : 10) * area,
+            dmg: st.dmg,
+            pierce: st.pierce,
+            life: 1.4,
+            color: w.evolved ? '#ffd166' : def.color,
+            hitIds: new Set(),
+          });
+        }
+      } else if (w.id === 'leaf_boomerang') {
+        const targets = getNearestEnemies(p.x, p.y, st.count);
+        for (let i = 0; i < st.count; i++) {
+          const t = targets[i];
+          const ang = t
+            ? Math.atan2(t.y - p.y, t.x - p.x)
+            : Math.atan2(p.dirY, p.dirX) + ((Math.PI * 2) / st.count) * i;
+          state.projectiles.push({
+            kind: 'boomerang',
+            weaponId: w.id,
+            x: p.x,
+            y: p.y,
+            startX: p.x,
+            startY: p.y,
+            dirX: Math.cos(ang),
+            dirY: Math.sin(ang),
+            dist: st.dist * area,
+            speed: st.speed,
+            traveled: 0,
+            returning: false,
+            r: st.radius * area,
+            dmg: st.dmg,
+            rot: 0,
+            color: w.evolved ? def.evolution.color : def.color,
+            hitIds: new Set(),
+          });
+        }
+      } else if (w.id === 'bell_meteor') {
+        for (let i = 0; i < st.count; i++) {
+          let tx, ty;
+          if (state.enemies.length > 0) {
+            const pick = state.enemies[Math.floor(Math.random() * state.enemies.length)];
+            tx = pick.x + (Math.random() - 0.5) * 40;
+            ty = pick.y + (Math.random() - 0.5) * 40;
+          } else {
+            const a = Math.random() * Math.PI * 2;
+            const d = 80 + Math.random() * 140;
+            tx = p.x + Math.cos(a) * d;
+            ty = p.y + Math.sin(a) * d;
+          }
+          state.meteors.push({
+            weaponId: w.id,
+            x: tx,
+            y: ty,
+            r: st.radius * area,
+            dmg: st.dmg,
+            timer: 0.42 + i * 0.08,
+            maxTimer: 0.42 + i * 0.08,
+            color: w.evolved ? def.evolution.color : def.color,
+            echo: Boolean(st.echo),
+          });
+        }
+      } else if (w.id === 'bamboo_cicada') {
+        for (let i = 0; i < st.count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const d = 70 + Math.random() * 140;
+          state.tornadoes.push({
+            weaponId: w.id,
+            x: p.x + Math.cos(a) * d,
+            y: p.y + Math.sin(a) * d,
+            vx: Math.cos(a) * 55,
+            vy: Math.sin(a) * 55,
+            r: st.radius * area,
+            dmg: st.dmg,
+            pull: st.pull,
+            life: st.life,
+            tickTimer: 0,
+            color: w.evolved ? def.evolution.color : def.color,
+          });
+        }
+      } else if (w.id === 'jaw_slash') {
+        const baseAng = Math.atan2(p.dirY, p.dirX);
+        for (let i = 0; i < st.count; i++) {
+          const ang = baseAng + ((Math.PI * 2) / st.count) * i;
+          const range = st.range * area;
+          state.slashes.push({
+            weaponId: w.id,
+            x: p.x,
+            y: p.y,
+            ang,
+            arc: st.arc,
+            range,
+            life: 0.22,
+            maxLife: 0.22,
+            color: w.evolved ? def.evolution.color : def.color,
+          });
+          // 立即判定扇形傷害
+          for (const e of state.enemies) {
+            if (e.dead) continue;
+            const d = Math.hypot(e.x - p.x, e.y - p.y);
+            if (d <= range + e.radius) {
+              const ea = Math.atan2(e.y - p.y, e.x - p.x);
+              let diff = ea - ang;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              if (Math.abs(diff) <= st.arc * 0.55) {
+                damageEnemy(e, st.dmg, w.id, {
+                  knock: st.knock,
+                  healOnHit: st.healOnHit || 0,
+                });
+              }
+            }
+          }
+        }
+      } else if (w.id === 'iron_fist') {
+        const targets = getNearestEnemies(p.x, p.y, 1);
+        const baseAng = targets.length > 0
+          ? Math.atan2(targets[0].y - p.y, targets[0].x - p.x)
+          : Math.atan2(p.dirY, p.dirX);
+        const spread = 0.24;
+        for (let i = 0; i < st.count; i++) {
+          const offset = (i - (st.count - 1) / 2) * spread;
+          const ang = baseAng + offset;
+          state.projectiles.push({
+            kind: 'fist',
+            weaponId: w.id,
+            x: p.x,
+            y: p.y,
+            vx: Math.cos(ang) * st.speed,
+            vy: Math.sin(ang) * st.speed,
+            ang,
+            r: st.r * area,
+            dmg: st.dmg,
+            pierce: st.pierce,
+            knock: st.knock,
+            boom: Boolean(st.boom),
+            life: 1.05,
+            color: w.evolved ? def.evolution.color : def.color,
+            hitIds: new Set(),
+          });
+        }
+      } else if (w.id === 'chili_flame' || w.id === 'ice_shave') {
+        const zoneKind = w.id === 'chili_flame' ? 'fire' : 'frost';
+        for (let i = 0; i < st.count; i++) {
+          let tx, ty;
+          if (state.enemies.length > 0) {
+            const pick = state.enemies[Math.floor(Math.random() * state.enemies.length)];
+            tx = pick.x + (Math.random() - 0.5) * 60;
+            ty = pick.y + (Math.random() - 0.5) * 60;
+          } else {
+            const a = Math.random() * Math.PI * 2;
+            const d = 80 + Math.random() * 140;
+            tx = p.x + Math.cos(a) * d;
+            ty = p.y + Math.sin(a) * d;
+          }
+          state.zones.push({
+            kind: zoneKind,
+            weaponId: w.id,
+            x: tx,
+            y: ty,
+            r: st.radius * area,
+            dmg: st.dmg,
+            life: st.life,
+            maxLife: st.life,
+            tick: st.tick,
+            tickTimer: 0,
+            slow: st.slow || 0,
+            healOnHit: st.healOnHit || 0,
+            color: w.evolved ? def.evolution.color : def.color,
+          });
+          addBurstParticles(tx, ty, zoneKind === 'fire' ? '#ff9f1c' : '#a8f9ff', 8);
+        }
+      } else if (w.id === 'purple_lightning') {
+        for (let s = 0; s < st.strikes; s++) {
+          const pool = state.enemies.filter((e) => !e.dead);
+          if (pool.length === 0) break;
+          pool.sort((a, b) => distSq(p.x, p.y, a.x, a.y) - distSq(p.x, p.y, b.x, b.y));
+          let cur = pool[Math.min(s, pool.length - 1)];
+          const hitSet = new Set();
+          const points = [{ x: p.x, y: p.y - 16 }];
+          const chainR2 = (st.range * area) * (st.range * area);
+
+          for (let c = 0; c < st.chains && cur; c++) {
+            hitSet.add(cur.uid);
+            points.push({ x: cur.x, y: cur.y });
+            damageEnemy(cur, st.dmg, w.id, { slow: st.slow || 0, knock: 55 });
+            let next = null;
+            let bestD2 = chainR2;
+            for (const cand of state.enemies) {
+              if (cand.dead || hitSet.has(cand.uid)) continue;
+              const d2 = distSq(cur.x, cur.y, cand.x, cand.y);
+              if (d2 <= bestD2) {
+                bestD2 = d2;
+                next = cand;
+              }
+            }
+            cur = next;
+          }
+          state.lightnings.push({
+            points,
+            life: 0.24,
+            maxLife: 0.24,
+            color: w.evolved ? '#fde047' : def.color,
+          });
+        }
+      } else if (w.id === 'kunai_fan') {
+        const targets = getNearestEnemies(p.x, p.y, 1);
+        const baseAng = targets.length > 0
+          ? Math.atan2(targets[0].y - p.y, targets[0].x - p.x)
+          : Math.atan2(p.dirY, p.dirX);
+        const spread = st.spread || 0.2;
+        for (let i = 0; i < st.count; i++) {
+          const ang = st.ring
+            ? baseAng + (Math.PI * 2 * i) / st.count
+            : baseAng + (i - (st.count - 1) / 2) * spread;
+          state.projectiles.push({
+            kind: 'kunai',
+            weaponId: w.id,
+            x: p.x,
+            y: p.y,
+            vx: Math.cos(ang) * st.speed,
+            vy: Math.sin(ang) * st.speed,
+            ang,
+            r: (w.evolved ? 13 : 10) * area,
+            dmg: st.dmg,
+            pierce: st.pierce,
+            life: 1.15,
+            color: w.evolved ? def.evolution.color : def.color,
+            hitIds: new Set(),
+          });
+        }
+      } else if (w.id === 'whirlwind_kick') {
+        for (let i = 0; i < st.count; i++) {
+          state.kicks.push({
+            weaponId: w.id,
+            r: st.radius * area * (1 + i * 0.16),
+            dmg: st.dmg,
+            knock: st.knock,
+            life: st.life,
+            maxLife: st.life,
+            tick: st.tick,
+            tickTimer: 0,
+            rot: i * 2.1,
+            color: w.evolved ? def.evolution.color : def.color,
+          });
+        }
+      }
+      // firefly_orbit 為持續繞身判定，由 updateOrbitals 處理
+    }
+
+    function updateOrbitals(dt) {
+      const orbW = state.weapons.find((w) => w.id === 'firefly_orbit');
+      if (!orbW) return;
+      const def = MCS.Data.WEAPON_MAP.firefly_orbit;
+      const st = orbW.evolved ? def.evolution.stats : def.stats[orbW.level - 1];
+      state.player.orbitAngle += st.rotSpeed * dt;
+      orbW.timer -= dt;
+      if (orbW.timer > 0) return;
+      orbW.timer = st.cd;
+
+      const rad = st.radius * state.stats.area;
+      const hitR = st.orbSize * state.stats.area;
+      for (let i = 0; i < st.count; i++) {
+        const a = state.player.orbitAngle + (Math.PI * 2 * i) / st.count;
+        const ox = state.player.x + Math.cos(a) * rad;
+        const oy = state.player.y + Math.sin(a) * rad;
+        for (const e of state.enemies) {
+          if (e.dead) continue;
+          if (distSq(ox, oy, e.x, e.y) <= (hitR + e.radius) * (hitR + e.radius)) {
+            damageEnemy(e, st.dmg, 'firefly_orbit', { knock: 45, srcX: ox, srcY: oy });
+          }
+        }
+      }
+    }
+
+    // 判斷目前可觸發的金色大合奏進化清單
+    function getEvolvableWeapons() {
+      const D = MCS.Data;
+      const pIds = new Set(state.passives.map((p) => p.id));
+      return state.weapons.filter((w) => {
+        if (w.evolved || w.level < 5) return false;
+        const def = D.WEAPON_MAP[w.id];
+        return def && pIds.has(def.pairPassive);
+      });
+    }
+
+    function generateLevelUpChoices() {
+      const D = MCS.Data;
+      const choices = [];
+
+      // 1. 優先推金色大合奏進化！
+      const evolvable = getEvolvableWeapons();
+      if (evolvable.length > 0) {
+        const w = evolvable[0];
+        const def = D.WEAPON_MAP[w.id];
+        const pas = D.PASSIVE_MAP[def.pairPassive];
+        choices.push({
+          type: 'evolve',
+          id: w.id,
+          title: '★ ' + def.evolution.name,
+          subtitle: '金色大合奏進化（' + def.name + ' + ' + pas.name + '）',
+          desc: def.evolution.desc,
+          emoji: '🌟',
+          color: '#ffd166',
+          badge: 'EVO',
+        });
+      }
+
+      // 2. 整理候選主動與被動
+      const pool = [];
+      for (const w of state.weapons) {
+        const def = D.WEAPON_MAP[w.id];
+        if (!w.evolved && w.level < def.maxLevel) {
+          pool.push({
+            type: 'weapon_up',
+            id: w.id,
+            title: def.name,
+            subtitle: '主動升級 Lv.' + w.level + ' → Lv.' + (w.level + 1),
+            desc: def.levelNotes[w.level] || def.desc,
+            emoji: def.emoji,
+            color: def.color,
+            badge: 'LV' + (w.level + 1),
+          });
+        }
+      }
+      if (state.weapons.length < D.MAX_WEAPON_SLOTS) {
+        const owned = new Set(state.weapons.map((w) => w.id));
+        for (const def of D.WEAPONS) {
+          if (!owned.has(def.id)) {
+            const pas = D.PASSIVE_MAP[def.pairPassive];
+            pool.push({
+              type: 'weapon_new',
+              id: def.id,
+              title: def.name,
+              subtitle: '新主動招式・配對：' + (pas ? pas.name : ''),
+              desc: def.desc,
+              emoji: def.emoji,
+              color: def.color,
+              badge: 'NEW',
+            });
+          }
+        }
+      }
+
+      for (const p of state.passives) {
+        const def = D.PASSIVE_MAP[p.id];
+        if (p.level < def.maxLevel) {
+          pool.push({
+            type: 'passive_up',
+            id: p.id,
+            title: def.name,
+            subtitle: '被動升級 Lv.' + p.level + ' → Lv.' + (p.level + 1),
+            desc: def.desc,
+            emoji: def.emoji,
+            color: def.color,
+            badge: 'LV' + (p.level + 1),
+          });
+        }
+      }
+      if (state.passives.length < D.MAX_PASSIVE_SLOTS) {
+        const owned = new Set(state.passives.map((p) => p.id));
+        for (const def of D.PASSIVES) {
+          if (!owned.has(def.id)) {
+            const pairNames = D.WEAPONS
+              .filter((w) => w.pairPassive === def.id)
+              .slice(0, 2)
+              .map((w) => w.name)
+              .join('／');
+            pool.push({
+              type: 'passive_new',
+              id: def.id,
+              title: def.name,
+              subtitle: '新被動・可進化：' + pairNames,
+              desc: def.desc,
+              emoji: def.emoji,
+              color: def.color,
+              badge: 'NEW',
+            });
+          }
+        }
+      }
+
+      // 隨機洗牌
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = pool[i];
+        pool[i] = pool[j];
+        pool[j] = tmp;
+      }
+
+      while (choices.length < 3 && pool.length > 0) {
+        choices.push(pool.shift());
+      }
+
+      // 滿裝保底卡片
+      while (choices.length < 3) {
+        choices.push({
+          type: 'bonus',
+          id: choices.length === 0 ? 'heal' : 'coins',
+          title: choices.length === 0 ? '夏夜露珠補給' : '金音幣大合奏',
+          subtitle: '滿級加碼獎勵',
+          desc: choices.length === 0 ? '立即回復 35% 最大 HP' : '立即獲得 35 枚金音幣',
+          emoji: choices.length === 0 ? '💖' : '♪',
+          color: '#ffd166',
+          badge: 'MAX',
+        });
+      }
+
+      return choices;
+    }
+
+    function applyChoice(choice) {
+      if (!state || !choice) return;
+      const D = MCS.Data;
+      if (choice.type === 'evolve') {
+        const w = state.weapons.find((x) => x.id === choice.id);
+        if (w) {
+          w.evolved = true;
+          w.timer = 0.05;
+          state.evolutions += 1;
+          if (MCS.Storage && MCS.Storage.markEvolutionDiscovered) {
+            MCS.Storage.markEvolutionDiscovered(w.id);
+          }
+          addBurstParticles(state.player.x, state.player.y, '#ffd166', 16);
+          addFloatingText(state.player.x, state.player.y - 36, '★ 大合奏進化！', '#ffd166', 1.4);
+          getAudio().playEvolve();
+        }
+      } else if (choice.type === 'weapon_new') {
+        if (state.weapons.length < D.MAX_WEAPON_SLOTS) {
+          state.weapons.push({ id: choice.id, level: 1, evolved: false, timer: 0.15 });
+          state.weaponDamage[choice.id] = state.weaponDamage[choice.id] || 0;
+        }
+      } else if (choice.type === 'weapon_up') {
+        const w = state.weapons.find((x) => x.id === choice.id);
+        if (w) w.level = Math.min(5, w.level + 1);
+      } else if (choice.type === 'passive_new') {
+        if (state.passives.length < D.MAX_PASSIVE_SLOTS) {
+          state.passives.push({ id: choice.id, level: 1 });
+        }
+      } else if (choice.type === 'passive_up') {
+        const p = state.passives.find((x) => x.id === choice.id);
+        if (p) p.level = Math.min(5, p.level + 1);
+      } else if (choice.type === 'bonus') {
+        if (choice.id === 'heal') {
+          state.player.hp = Math.min(state.player.maxHp, state.player.hp + Math.round(state.player.maxHp * 0.35));
+        } else {
+          state.coins += 35;
+        }
+      }
+
+      computeStats(state);
+      state.pendingChoices = null;
+      state.paused = false;
+      lastTs = 0;
+      emitHud();
+    }
+
+    function rerollChoices() {
+      if (!state || state.rerollsLeft <= 0) return null;
+      state.rerollsLeft -= 1;
+      state.pendingChoices = generateLevelUpChoices();
+      return state.pendingChoices;
+    }
+
+    function openChest() {
+      const D = MCS.Data;
+      const evolvable = getEvolvableWeapons();
+      const rewards = [];
+      let bonusCoins = Math.round((30 + Math.random() * 25) * state.mode.coinMult);
+
+      if (evolvable.length > 0) {
+        const w = evolvable[0];
+        const def = D.WEAPON_MAP[w.id];
+        w.evolved = true;
+        w.timer = 0.05;
+        state.evolutions += 1;
+        if (MCS.Storage && MCS.Storage.markEvolutionDiscovered) {
+          MCS.Storage.markEvolutionDiscovered(w.id);
+        }
+        rewards.push({
+          type: 'evolve',
+          emoji: '🌟',
+          title: '★ ' + def.evolution.name,
+          desc: '金色大合奏進化完成！',
+          color: '#ffd166',
+        });
+        getAudio().playEvolve();
+      } else {
+        getAudio().playChest();
+        const upgradable = [];
+        for (const w of state.weapons) {
+          if (!w.evolved && w.level < 5) upgradable.push({ kind: 'w', obj: w });
+        }
+        for (const p of state.passives) {
+          if (p.level < 5) upgradable.push({ kind: 'p', obj: p });
+        }
+        const rolls = Math.random() < 0.25 * state.stats.luck ? 3 : Math.random() < 0.55 ? 2 : 1;
+        for (let i = 0; i < rolls && upgradable.length > 0; i++) {
+          const pickIdx = Math.floor(Math.random() * upgradable.length);
+          const pick = upgradable.splice(pickIdx, 1)[0];
+          if (pick.kind === 'w') {
+            pick.obj.level += 1;
+            const def = D.WEAPON_MAP[pick.obj.id];
+            rewards.push({
+              type: 'weapon_up',
+              emoji: def.emoji,
+              title: def.name + ' → Lv.' + pick.obj.level,
+              desc: def.levelNotes[pick.obj.level - 1] || '',
+              color: def.color,
+            });
+          } else {
+            pick.obj.level += 1;
+            const def = D.PASSIVE_MAP[pick.obj.id];
+            rewards.push({
+              type: 'passive_up',
+              emoji: def.emoji,
+              title: def.name + ' → Lv.' + pick.obj.level,
+              desc: def.desc,
+              color: def.color,
+            });
+          }
+        }
+      }
+
+      if (rewards.length === 0) {
+        bonusCoins += 60;
+        rewards.push({ type: 'coins', emoji: '♪', title: '金音幣大豐收', desc: '全部技能已滿級，改發豐富金音幣！', color: '#ffd166' });
+      }
+      state.coins += bonusCoins;
+      computeStats(state);
+      return { rewards, coins: bonusCoins };
+    }
+
+    function hurtPlayer(rawDmg) {
+      const p = state.player;
+      if (p.invuln > 0 || state.ended) return;
+      const dmg = Math.max(1, Math.round(rawDmg - state.stats.armor));
+      p.hp -= dmg;
+      p.invuln = 0.72;
+      p.hitFlash = 0.16;
+      state.screenShake = 0.25;
+      addFloatingText(p.x, p.y - 28, '-' + dmg, '#ff6b6b', 1.2);
+      getAudio().playPlayerHurt();
+
+      if (p.hp <= 0) {
+        p.hp = 0;
+        state.ended = true;
+        state.paused = true;
+        getAudio().playGameOver();
+        onGameOver(buildSummary(false));
+      }
+    }
+
+    function buildSummary(victory, extra) {
+      return {
+        victory: Boolean(victory),
+        quitEarly: Boolean(extra && extra.quitEarly),
+        insectId: state.insectId,
+        modeId: state.modeId,
+        time: Math.floor(state.elapsed),
+        level: state.level,
+        kills: state.kills,
+        coins: state.coins,
+        bossesDefeated: state.bossesDefeated,
+        evolutions: state.evolutions,
+        weaponDamage: Object.assign({}, state.weaponDamage),
+      };
+    }
+
+    function finishRunEarly() {
+      if (!state || state.ended) return null;
+      state.ended = true;
+      state.paused = true;
+      clearInput();
+      getAudio().stopBgm();
+      return buildSummary(false, { quitEarly: true });
+    }
+
+    function gainXp(val) {
+      state.xp += val * state.stats.xpMult;
+      state.gemCombo = Math.min(20, state.gemCombo + 1);
+      state.gemComboTimer = 0.65;
+      getAudio().playGem(state.gemCombo);
+
+      if (state.xp >= state.xpNext) {
+        state.xp -= state.xpNext;
+        state.level += 1;
+        state.xpNext = MCS.Data.getXpRequired(state.level);
+        if (state.stats.levelHealPct > 0) {
+          state.player.hp = Math.min(
+            state.player.maxHp,
+            state.player.hp + Math.round(state.player.maxHp * state.stats.levelHealPct)
+          );
+        }
+        getAudio().playLevelUp();
+        state.pendingChoices = generateLevelUpChoices();
+        state.paused = true;
+        onLevelUp(state.pendingChoices, state.level, state.rerollsLeft);
+      }
+    }
+
+    // 核心物理與 AI 更新（純資料更新，可供 Node headless 測試直接呼叫）
+    function step(dt) {
+      if (!state || !state.running || state.paused || state.ended) return;
+
+      const p = state.player;
+      state.elapsed += dt;
+      if (state.screenShake > 0) state.screenShake = Math.max(0, state.screenShake - dt);
+      if (state.gemComboTimer > 0) {
+        state.gemComboTimer -= dt;
+        if (state.gemComboTimer <= 0) state.gemCombo = 0;
+      }
+
+      // 生命回復
+      if (state.stats.regen > 0 && p.hp < p.maxHp) {
+        p.hp = Math.min(p.maxHp, p.hp + state.stats.regen * dt);
+      }
+      if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - dt);
+      if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
+
+      // 玩家移動向量
+      let mx = 0;
+      let my = 0;
+      if (keys.KeyW || keys.ArrowUp) my -= 1;
+      if (keys.KeyS || keys.ArrowDown) my += 1;
+      if (keys.KeyA || keys.ArrowLeft) mx -= 1;
+      if (keys.KeyD || keys.ArrowRight) mx += 1;
+
+      if (joy.active && (Math.abs(joy.dx) > 0.05 || Math.abs(joy.dy) > 0.05)) {
+        mx = joy.dx;
+        my = joy.dy;
+      }
+
+      const mLen = Math.hypot(mx, my);
+      if (mLen > 0.01) {
+        mx /= Math.max(1, mLen);
+        my /= Math.max(1, mLen);
+        p.x += mx * state.stats.speed * dt;
+        p.y += my * state.stats.speed * dt;
+        p.dirX = mx;
+        p.dirY = my;
+        if (Math.abs(mx) > 0.05) p.facing = mx > 0 ? 1 : -1;
+      }
+
+      // 波次與特殊事件生成
+      const D = MCS.Data;
+      const wave = D.getWaveAt(state.elapsed);
+      state.spawnTimer -= dt;
+      if (state.spawnTimer <= 0) {
+        state.spawnTimer = wave.interval;
+        if (state.enemies.length < MAX_ENEMIES) {
+          for (let i = 0; i < wave.batch; i++) {
+            const pick = wave.pool[Math.floor(Math.random() * wave.pool.length)];
+            spawnEnemy(pick, false);
+          }
+        }
+      }
+
+      for (const ev of D.EVENTS) {
+        if (!state.firedEvents[ev.time] && state.elapsed >= ev.time) {
+          state.firedEvents[ev.time] = true;
+          const cnt = ev.count || 1;
+          for (let i = 0; i < cnt; i++) {
+            spawnEnemy(ev.enemy, ev.type === 'elite');
+          }
+          onBossWarn(ev.title, ev.type);
+          if (ev.type === 'boss') getAudio().playBossWarn();
+        }
+      }
+
+      // 定期生成可破壞暖光燈籠
+      state.lanternTimer -= dt;
+      if (state.lanternTimer <= 0) {
+        state.lanternTimer = 11;
+        const a = Math.random() * Math.PI * 2;
+        const d = 260 + Math.random() * 180;
+        if (state.props.filter((pr) => pr.kind === 'lantern').length < 10) {
+          state.props.push({
+            kind: 'lantern',
+            x: p.x + Math.cos(a) * d,
+            y: p.y + Math.sin(a) * d,
+            hp: 15,
+            phase: Math.random() * 6,
+          });
+        }
+      }
+
+      // 主動武器冷卻與施放
+      for (const w of state.weapons) {
+        if (w.id === 'firefly_orbit') continue;
+        const def = D.WEAPON_MAP[w.id];
+        if (!def) continue;
+        w.timer -= dt;
+        if (w.timer <= 0) {
+          const st = w.evolved ? def.evolution.stats : def.stats[w.level - 1];
+          w.timer = st.cd * state.stats.cooldown;
+          fireWeapon(w);
+        }
+      }
+      updateOrbitals(dt);
+
+      // 更新聲波環／地底震鼓
+      for (let i = state.rings.length - 1; i >= 0; i--) {
+        const rg = state.rings[i];
+        if (rg.delay > 0) {
+          rg.delay -= dt;
+          continue;
+        }
+        rg.x = p.x;
+        rg.y = p.y;
+        rg.r += (rg.maxR * 2.4) * dt;
+        for (const e of state.enemies) {
+          if (e.dead || rg.hitIds.has(e.uid)) continue;
+          const d = Math.hypot(e.x - rg.x, e.y - rg.y);
+          if (d <= rg.r + e.radius && d >= rg.r - rg.thick - e.radius - 20) {
+            rg.hitIds.add(e.uid);
+            damageEnemy(e, rg.dmg, rg.weaponId, { knock: rg.knock, slow: rg.slow });
+          }
+        }
+        if (rg.r >= rg.maxR) state.rings.splice(i, 1);
+      }
+
+      // 更新投射物（音符彈／鐵拳波／苦無／迴旋葉刃）
+      for (let i = state.projectiles.length - 1; i >= 0; i--) {
+        const pr = state.projectiles[i];
+        if (pr.kind === 'note' || pr.kind === 'fist' || pr.kind === 'kunai') {
+          pr.x += pr.vx * dt;
+          pr.y += pr.vy * dt;
+          pr.life -= dt;
+          for (const e of state.enemies) {
+            if (e.dead || pr.hitIds.has(e.uid)) continue;
+            if (distSq(pr.x, pr.y, e.x, e.y) <= (pr.r + e.radius) * (pr.r + e.radius)) {
+              pr.hitIds.add(e.uid);
+              damageEnemy(e, pr.dmg, pr.weaponId, { knock: pr.knock || 75, srcX: pr.x, srcY: pr.y });
+              if (pr.pierce <= 0) {
+                pr.life = -1;
+                break;
+              }
+              pr.pierce -= 1;
+            }
+          }
+          // 檢查打破燈籠
+          checkLanternHit(pr.x, pr.y, pr.r, pr.dmg);
+          if (pr.life <= 0) {
+            if (pr.boom) {
+              state.rings.push({
+                weaponId: pr.weaponId,
+                x: pr.x, y: pr.y, r: 10, maxR: pr.r * 2.6,
+                dmg: pr.dmg * 0.55, knock: 200, slow: 0,
+                color: '#ffb703', thick: 8, delay: 0, hitIds: new Set(),
+              });
+            }
+            state.projectiles.splice(i, 1);
+          }
+        } else if (pr.kind === 'boomerang') {
+          pr.rot += 14 * dt;
+          if (!pr.returning) {
+            const stepDist = pr.speed * dt;
+            pr.x += pr.dirX * stepDist;
+            pr.y += pr.dirY * stepDist;
+            pr.traveled += stepDist;
+            if (pr.traveled >= pr.dist) {
+              pr.returning = true;
+              pr.hitIds.clear();
+            }
+          } else {
+            const dx = p.x - pr.x;
+            const dy = p.y - pr.y;
+            const d = Math.hypot(dx, dy) || 1;
+            pr.x += (dx / d) * pr.speed * 1.15 * dt;
+            pr.y += (dy / d) * pr.speed * 1.15 * dt;
+            if (d < 26) {
+              state.projectiles.splice(i, 1);
+              continue;
+            }
+          }
+          for (const e of state.enemies) {
+            if (e.dead || pr.hitIds.has(e.uid)) continue;
+            if (distSq(pr.x, pr.y, e.x, e.y) <= (pr.r + e.radius) * (pr.r + e.radius)) {
+              pr.hitIds.add(e.uid);
+              damageEnemy(e, pr.dmg, pr.weaponId, { knock: 65, srcX: pr.x, srcY: pr.y });
+            }
+          }
+          checkLanternHit(pr.x, pr.y, pr.r, pr.dmg);
+        }
+      }
+
+      // 更新鈴蟲星光落
+      for (let i = state.meteors.length - 1; i >= 0; i--) {
+        const m = state.meteors[i];
+        m.timer -= dt;
+        if (m.timer <= 0) {
+          addBurstParticles(m.x, m.y, m.color, 9);
+          for (const e of state.enemies) {
+            if (e.dead) continue;
+            if (distSq(m.x, m.y, e.x, e.y) <= (m.r + e.radius) * (m.r + e.radius)) {
+              damageEnemy(e, m.dmg, m.weaponId, { knock: 120, srcX: m.x, srcY: m.y });
+            }
+          }
+          checkLanternHit(m.x, m.y, m.r, m.dmg);
+          if (m.echo) {
+            state.rings.push({
+              weaponId: m.weaponId,
+              x: m.x, y: m.y, r: 16, maxR: m.r * 1.35,
+              dmg: m.dmg * 0.5, knock: 90, slow: 0,
+              color: m.color, thick: 7, delay: 0, hitIds: new Set(),
+            });
+          }
+          state.meteors.splice(i, 1);
+        }
+      }
+
+      // 更新童玩竹蟬旋風
+      for (let i = state.tornadoes.length - 1; i >= 0; i--) {
+        const tn = state.tornadoes[i];
+        tn.x += tn.vx * dt;
+        tn.y += tn.vy * dt;
+        tn.life -= dt;
+        tn.tickTimer -= dt;
+        const doDmg = tn.tickTimer <= 0;
+        if (doDmg) tn.tickTimer = 0.25;
+        for (const e of state.enemies) {
+          if (e.dead) continue;
+          const d = Math.hypot(e.x - tn.x, e.y - tn.y);
+          if (d <= tn.r + e.radius) {
+            if (d > 8 && e.knockResist < 0.85) {
+              const pull = tn.pull * (1 - e.knockResist) * dt;
+              e.x += ((tn.x - e.x) / d) * pull;
+              e.y += ((tn.y - e.y) / d) * pull;
+            }
+            if (doDmg) damageEnemy(e, tn.dmg, tn.weaponId, { knock: 0 });
+          }
+        }
+        if (tn.life <= 0) state.tornadoes.splice(i, 1);
+      }
+
+      // 更新揮砍殘影
+      for (let i = state.slashes.length - 1; i >= 0; i--) {
+        state.slashes[i].life -= dt;
+        if (state.slashes[i].life <= 0) state.slashes.splice(i, 1);
+      }
+
+      // 更新持續地形領域（火海／冰霧）
+      for (let i = state.zones.length - 1; i >= 0; i--) {
+        const z = state.zones[i];
+        z.life -= dt;
+        z.tickTimer -= dt;
+        if (z.tickTimer <= 0) {
+          z.tickTimer = z.tick;
+          for (const e of state.enemies) {
+            if (e.dead) continue;
+            if (distSq(z.x, z.y, e.x, e.y) <= (z.r + e.radius) * (z.r + e.radius)) {
+              damageEnemy(e, z.dmg, z.weaponId, {
+                slow: z.slow || 0,
+                healOnHit: z.healOnHit || 0,
+                knock: 0,
+              });
+            }
+          }
+        }
+        if (z.life <= 0) state.zones.splice(i, 1);
+      }
+
+      // 更新紫電閃電鏈特效
+      for (let i = state.lightnings.length - 1; i >= 0; i--) {
+        state.lightnings[i].life -= dt;
+        if (state.lightnings[i].life <= 0) state.lightnings.splice(i, 1);
+      }
+
+      // 更新旋風連環腿
+      for (let i = state.kicks.length - 1; i >= 0; i--) {
+        const k = state.kicks[i];
+        k.life -= dt;
+        k.rot += 15 * dt;
+        k.tickTimer -= dt;
+        if (k.tickTimer <= 0) {
+          k.tickTimer = k.tick;
+          for (const e of state.enemies) {
+            if (e.dead) continue;
+            if (distSq(p.x, p.y, e.x, e.y) <= (k.r + e.radius) * (k.r + e.radius)) {
+              damageEnemy(e, k.dmg, k.weaponId, { knock: k.knock });
+            }
+          }
+        }
+        if (k.life <= 0) state.kicks.splice(i, 1);
+      }
+
+      // 更新 Boss / 青蛙預警圈
+      for (let i = state.telegraphs.length - 1; i >= 0; i--) {
+        const tg = state.telegraphs[i];
+        tg.timer -= dt;
+        if (tg.timer <= 0) {
+          if (tg.owner && !tg.owner.dead) {
+            tg.owner.x = tg.x;
+            tg.owner.y = tg.y;
+          }
+          addBurstParticles(tg.x, tg.y, '#ff758f', 10);
+          if (distSq(p.x, p.y, tg.x, tg.y) <= tg.r * tg.r) {
+            hurtPlayer(tg.dmg);
+          }
+          state.telegraphs.splice(i, 1);
+        }
+      }
+
+      // 更新敵人移動、特殊 AI 與群體分離
+      for (let i = state.enemies.length - 1; i >= 0; i--) {
+        const e = state.enemies[i];
+        if (e.dead) {
+          state.enemies.splice(i, 1);
+          continue;
+        }
+        if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+        if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
+
+        const sp = e.speed * (e.slowTimer > 0 ? 0.55 : 1);
+        const dx = p.x - e.x;
+        const dy = p.y - e.y;
+        const d = Math.hypot(dx, dy) || 1;
+        e.x += (dx / d) * sp * dt;
+        e.y += (dy / d) * sp * dt;
+        if (Math.abs(dx) > 2) e.facing = dx > 0 ? 1 : -1;
+
+        // 簡易群體分離（取樣附近敵人避免 O(n^2) 卡頓）
+        if (!e.isBoss) {
+          const checkStart = Math.max(0, i - 6);
+          for (let j = checkStart; j < i; j++) {
+            const o = state.enemies[j];
+            if (!o || o.dead) continue;
+            const sdx = e.x - o.x;
+            const sdy = e.y - o.y;
+            const minD = (e.radius + o.radius) * 0.72;
+            if (Math.abs(sdx) < minD && Math.abs(sdy) < minD) {
+              const sd = Math.hypot(sdx, sdy) || 0.1;
+              if (sd < minD) {
+                const push = (minD - sd) * 0.25;
+                e.x += (sdx / sd) * push;
+                e.y += (sdy / sd) * push;
+              }
+            }
+          }
+        }
+
+        // 特殊敵人行為
+        e.actionTimer -= dt;
+        if (e.actionTimer <= 0) {
+          if (e.behavior === 'hop' && d < 320) {
+            e.actionTimer = 3.8;
+            state.telegraphs.push({
+              x: p.x, y: p.y, r: 42, dmg: e.dmg, timer: 0.75, maxTimer: 0.75, owner: e,
+            });
+          } else if (e.behavior === 'shooter' && d < 380) {
+            e.actionTimer = 3.0;
+            const bSp = 190;
+            state.enemyBullets.push({
+              x: e.x, y: e.y,
+              vx: (dx / d) * bSp, vy: (dy / d) * bSp,
+              r: 7, dmg: e.dmg, life: 2.8, color: '#e0aaff',
+            });
+          } else if (e.behavior === 'hornet') {
+            e.actionTimer = 3.2;
+            // 虎頭蜂環形針彈
+            const count = 8;
+            for (let k = 0; k < count; k++) {
+              const a = (Math.PI * 2 * k) / count + state.elapsed;
+              state.enemyBullets.push({
+                x: e.x, y: e.y,
+                vx: Math.cos(a) * 200, vy: Math.sin(a) * 200,
+                r: 8, dmg: e.dmg, life: 3.0, color: '#fbbf24',
+              });
+            }
+          } else if (e.behavior === 'toad') {
+            e.actionTimer = 2.9;
+            if (Math.random() < 0.5) {
+              // 震地跳躍預警圈
+              state.telegraphs.push({
+                x: p.x, y: p.y, r: 90, dmg: e.dmg, timer: 0.9, maxTimer: 0.9, owner: e,
+              });
+            } else {
+              // 噪音聲波環（有缺口可躲！）
+              const count = 10;
+              const gap = Math.floor(Math.random() * count);
+              for (let k = 0; k < count; k++) {
+                if (k === gap || k === (gap + 1) % count) continue;
+                const a = (Math.PI * 2 * k) / count;
+                state.enemyBullets.push({
+                  x: e.x, y: e.y,
+                  vx: Math.cos(a) * 185, vy: Math.sin(a) * 185,
+                  r: 10, dmg: e.dmg, life: 3.6, color: '#ff6b6b',
+                });
+              }
+            }
+          } else {
+            e.actionTimer = 2.0;
+          }
+        }
+
+        // 碰撞玩家
+        if (distSq(e.x, e.y, p.x, p.y) <= (e.radius + 14) * (e.radius + 14)) {
+          hurtPlayer(e.dmg);
+        }
+      }
+
+      // 更新敵方彈幕
+      for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+        const b = state.enemyBullets[i];
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.life -= dt;
+        if (distSq(b.x, b.y, p.x, p.y) <= (b.r + 12) * (b.r + 12)) {
+          hurtPlayer(b.dmg);
+          state.enemyBullets.splice(i, 1);
+          continue;
+        }
+        if (b.life <= 0) state.enemyBullets.splice(i, 1);
+      }
+
+      // 更新地上道具／經驗磁吸與拾取
+      const magR2 = state.stats.magnet * state.stats.magnet;
+      for (let i = state.props.length - 1; i >= 0; i--) {
+        const pr = state.props[i];
+        if (pr.kind === 'lantern') continue;
+        const d2 = distSq(pr.x, pr.y, p.x, p.y);
+        if ((pr.kind === 'xp' || pr.kind === 'coin') && (pr.pulled || d2 <= magR2)) {
+          pr.pulled = true;
+          const d = Math.sqrt(d2) || 1;
+          pr.x += ((p.x - pr.x) / d) * 440 * dt;
+          pr.y += ((p.y - pr.y) / d) * 440 * dt;
+        }
+        if (d2 <= 26 * 26) {
+          state.props.splice(i, 1);
+          if (pr.kind === 'xp') {
+            gainXp(pr.value);
+          } else if (pr.kind === 'coin') {
+            state.coins += pr.value;
+            addFloatingText(p.x, p.y - 24, '+' + pr.value + '♪', '#ffd166', 0.95);
+          } else if (pr.kind === 'heal') {
+            const heal = Math.round(state.player.maxHp * 0.3);
+            p.hp = Math.min(p.maxHp, p.hp + heal);
+            addFloatingText(p.x, p.y - 28, '+' + heal + ' HP', '#80ed99', 1.15);
+          } else if (pr.kind === 'magnet') {
+            for (const x of state.props) {
+              if (x.kind === 'xp' || x.kind === 'coin') x.pulled = true;
+            }
+            addFloatingText(p.x, p.y - 30, '共鳴吸引！', '#72efdd', 1.2);
+          } else if (pr.kind === 'bomb') {
+            for (const e of state.enemies) {
+              if (!e.isBoss && distSq(e.x, e.y, p.x, p.y) < 420 * 420) {
+                damageEnemy(e, 180, null, { knock: 200 });
+              }
+            }
+            addFloatingText(p.x, p.y - 30, '清音大掃除！', '#ffd166', 1.3);
+          } else if (pr.kind === 'chest') {
+            const chestRes = openChest();
+            state.paused = true;
+            onChest(chestRes);
+          }
+        }
+      }
+
+      // 更新粒子與浮字
+      for (let i = state.particles.length - 1; i >= 0; i--) {
+        const pt = state.particles[i];
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.life -= dt;
+        if (pt.life <= 0) state.particles.splice(i, 1);
+      }
+      for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+        const ft = state.floatingTexts[i];
+        ft.y += ft.vy * dt;
+        ft.life -= dt;
+        if (ft.life <= 0) state.floatingTexts.splice(i, 1);
+      }
+
+      // 定期更新 HUD（約每 0.1 秒）
+      hudTimer += dt;
+      if (hudTimer >= 0.1) {
+        hudTimer = 0;
+        emitHud();
+      }
+    }
+
+    function checkLanternHit(x, y, r, dmg) {
+      for (let i = state.props.length - 1; i >= 0; i--) {
+        const pr = state.props[i];
+        if (pr.kind !== 'lantern') continue;
+        if (distSq(x, y, pr.x, pr.y) <= (r + 14) * (r + 14)) {
+          pr.hp -= dmg;
+          if (pr.hp <= 0) {
+            state.props.splice(i, 1);
+            addBurstParticles(pr.x, pr.y, '#ffd166', 8);
+            const roll = Math.random();
+            if (roll < 0.4) {
+              state.props.push({ kind: 'heal', x: pr.x, y: pr.y, phase: 0 });
+            } else if (roll < 0.65) {
+              state.props.push({ kind: 'coin', x: pr.x, y: pr.y, value: 8, phase: 0 });
+            } else if (roll < 0.85) {
+              state.props.push({ kind: 'magnet', x: pr.x, y: pr.y, phase: 0 });
+            } else {
+              state.props.push({ kind: 'bomb', x: pr.x, y: pr.y, phase: 0 });
+            }
+          }
+        }
+      }
+    }
+
+    function emitHud() {
+      if (!state) return;
+      const wave = MCS.Data.getWaveAt(state.elapsed);
+      onHud({
+        elapsed: state.elapsed,
+        level: state.level,
+        xp: state.xp,
+        xpNext: state.xpNext,
+        hp: state.player.hp,
+        maxHp: state.player.maxHp,
+        kills: state.kills,
+        coins: state.coins,
+        waveLabel: wave.label,
+        weapons: state.weapons,
+        passives: state.passives,
+        boss: state.activeBoss && !state.activeBoss.dead
+          ? { name: state.activeBoss.name, hp: state.activeBoss.hp, maxHp: state.activeBoss.maxHp }
+          : null,
+        modeId: state.modeId,
+        endless: Boolean(state.mode.endless),
+      });
+    }
+
+    function render() {
+      if (!ctx || !canvas) return;
+      const SP = MCS.Sprites;
+      const t = state ? state.elapsed : performance.now() / 1000;
+      const camX = state ? state.player.x : Math.sin(t * 0.25) * 60;
+      const camY = state ? state.player.y : Math.cos(t * 0.2) * 40;
+
+      ctx.save();
+      if (state && state.screenShake > 0) {
+        const mag = state.screenShake * 18;
+        ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+      }
+
+      SP.drawBackground(ctx, camX, camY, viewW, viewH, t);
+
+      if (!state) {
+        ctx.restore();
+        return;
+      }
+
+      const ox = viewW / 2 - camX;
+      const oy = viewH / 2 - camY;
+
+      // 預警圈
+      for (const tg of state.telegraphs) {
+        const prog = 1 - tg.timer / tg.maxTimer;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.9)';
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(tg.x + ox, tg.y + oy, tg.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
+        ctx.beginPath();
+        ctx.arc(tg.x + ox, tg.y + oy, tg.r * prog, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 地上道具與寶石
+      for (const pr of state.props) {
+        const sx = pr.x + ox;
+        const sy = pr.y + oy;
+        if (sx < -40 || sx > viewW + 40 || sy < -40 || sy > viewH + 40) continue;
+        SP.drawProp(ctx, pr, sx, sy, t);
+      }
+
+      // 持續地形領域（麻辣火海／紅豆冰霧）
+      for (const z of state.zones) {
+        const alpha = clamp(z.life / z.maxLife, 0.2, 0.9);
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.55;
+        ctx.fillStyle = z.kind === 'fire' ? '#ff6b35' : '#72efdd';
+        ctx.beginPath();
+        ctx.arc(z.x + ox, z.y + oy, z.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = alpha * 0.88;
+        ctx.strokeStyle = z.color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(z.x + ox, z.y + oy, z.r * (0.92 + Math.sin(t * 7) * 0.05), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 竹蟬旋風
+      for (const tn of state.tornadoes) {
+        ctx.save();
+        ctx.translate(tn.x + ox, tn.y + oy);
+        ctx.rotate(t * 11);
+        ctx.strokeStyle = tn.color;
+        ctx.lineWidth = 4;
+        for (let k = 0; k < 3; k++) {
+          ctx.beginPath();
+          ctx.arc(0, 0, tn.r * (0.45 + k * 0.25), k * 1.4, k * 1.4 + Math.PI * 1.3);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 聲波環
+      for (const rg of state.rings) {
+        if (rg.delay > 0) continue;
+        const alpha = clamp(1 - rg.r / rg.maxR, 0.15, 0.95);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = rg.color;
+        ctx.lineWidth = rg.thick;
+        ctx.beginPath();
+        ctx.arc(rg.x + ox, rg.y + oy, rg.r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 鈴蟲星光落提示與光柱
+      for (const m of state.meteors) {
+        const prog = 1 - m.timer / m.maxTimer;
+        ctx.save();
+        ctx.strokeStyle = m.color;
+        ctx.fillStyle = 'rgba(255, 198, 255, 0.16)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(m.x + ox, m.y + oy, m.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = m.color;
+        ctx.beginPath();
+        ctx.arc(m.x + ox, m.y + oy - (1 - prog) * 260, 12 + prog * 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 敵人
+      for (const e of state.enemies) {
+        const sx = e.x + ox;
+        const sy = e.y + oy;
+        if (sx < -80 || sx > viewW + 80 || sy < -80 || sy > viewH + 80) continue;
+        const sc = e.isBoss ? 1.45 : e.isElite ? 1.3 : 1.0;
+        SP.drawEnemy(ctx, e.id, sx, sy, sc, t, {
+          flip: e.facing < 0,
+          hitFlash: e.hitFlash > 0,
+          isElite: e.isElite,
+          slowed: e.slowTimer > 0,
+          phase: e.phase,
+        });
+      }
+
+      // 螢火音符環
+      const orbW = state.weapons.find((w) => w.id === 'firefly_orbit');
+      if (orbW) {
+        const def = MCS.Data.WEAPON_MAP.firefly_orbit;
+        const st = orbW.evolved ? def.evolution.stats : def.stats[orbW.level - 1];
+        const rad = st.radius * state.stats.area;
+        for (let i = 0; i < st.count; i++) {
+          const a = state.player.orbitAngle + (Math.PI * 2 * i) / st.count;
+          const sx = state.player.x + Math.cos(a) * rad + ox;
+          const sy = state.player.y + Math.sin(a) * rad + oy;
+          ctx.fillStyle = orbW.evolved ? 'rgba(255, 243, 160, 0.45)' : 'rgba(255, 224, 102, 0.35)';
+          ctx.beginPath();
+          ctx.arc(sx, sy, st.orbSize * 1.45, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = orbW.evolved ? '#fff3a0' : '#ffe066';
+          ctx.strokeStyle = '#173b2e';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(sx, sy, st.orbSize * 0.72, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
+      // 玩家主角與頭頂血條
+      const px = state.player.x + ox;
+      const py = state.player.y + oy;
+      SP.drawInsect(ctx, state.insectId, px, py, 1.15, t, {
+        flip: state.player.facing < 0,
+        hitFlash: state.player.hitFlash > 0,
+      });
+      const bw = 46;
+      const hpRatio = clamp(state.player.hp / state.player.maxHp, 0, 1);
+      ctx.fillStyle = 'rgba(23, 59, 46, 0.85)';
+      ctx.fillRect(px - bw / 2, py + 25, bw, 7);
+      ctx.fillStyle = hpRatio > 0.35 ? '#63d471' : '#ff6b6b';
+      ctx.fillRect(px - bw / 2 + 1, py + 26, (bw - 2) * hpRatio, 5);
+
+      // 揮砍月牙
+      for (const sl of state.slashes) {
+        const alpha = sl.life / sl.maxLife;
+        ctx.save();
+        ctx.translate(sl.x + ox, sl.y + oy);
+        ctx.rotate(sl.ang);
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = sl.color;
+        ctx.lineWidth = 14 * alpha + 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(0, 0, sl.range * 0.85, -sl.arc * 0.45, sl.arc * 0.45);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 旋風連環腿氣勁
+      for (const k of state.kicks) {
+        const alpha = clamp(k.life / k.maxLife, 0.15, 0.9);
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(k.rot);
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = k.color;
+        ctx.lineWidth = 8;
+        ctx.lineCap = 'round';
+        for (let a = 0; a < 3; a++) {
+          ctx.beginPath();
+          ctx.arc(0, 0, k.r * 0.9, a * 2.1, a * 2.1 + 1.35);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 紫電閃電鏈
+      for (const lt of state.lightnings) {
+        if (!lt.points || lt.points.length < 2) continue;
+        const alpha = clamp(lt.life / lt.maxLife, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = lt.color;
+        ctx.lineWidth = 6 * alpha + 2;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(lt.points[0].x + ox, lt.points[0].y + oy);
+        for (let i = 1; i < lt.points.length; i++) {
+          const prev = lt.points[i - 1];
+          const curr = lt.points[i];
+          const mx = (prev.x + curr.x) / 2 + (Math.random() - 0.5) * 18;
+          const my = (prev.y + curr.y) / 2 + (Math.random() - 0.5) * 18;
+          ctx.lineTo(mx + ox, my + oy);
+          ctx.lineTo(curr.x + ox, curr.y + oy);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5 * alpha;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 我方投射物
+      for (const pr of state.projectiles) {
+        ctx.save();
+        ctx.translate(pr.x + ox, pr.y + oy);
+        if (pr.kind === 'note') {
+          ctx.fillStyle = pr.color;
+          ctx.strokeStyle = '#173b2e';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, pr.r * 0.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#173b2e';
+          ctx.font = 'bold 13px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('♪', 0, 0.5);
+        } else if (pr.kind === 'fist') {
+          ctx.rotate(pr.ang || 0);
+          ctx.fillStyle = pr.color;
+          ctx.strokeStyle = '#173b2e';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(0, 0, pr.r * 0.82, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#fff3a0';
+          ctx.font = 'bold ' + Math.round(pr.r * 0.95) + 'px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('👊', 0, 1);
+        } else if (pr.kind === 'kunai') {
+          ctx.rotate(pr.ang || 0);
+          ctx.fillStyle = pr.color;
+          ctx.strokeStyle = '#173b2e';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(pr.r * 1.25, 0);
+          ctx.lineTo(-pr.r * 0.7, -pr.r * 0.42);
+          ctx.lineTo(-pr.r * 0.35, 0);
+          ctx.lineTo(-pr.r * 0.7, pr.r * 0.42);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.rotate(pr.rot);
+          ctx.fillStyle = pr.color;
+          ctx.strokeStyle = '#173b2e';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, pr.r, pr.r * 0.45, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 敵方彈幕
+      for (const b of state.enemyBullets) {
+        ctx.fillStyle = b.color;
+        ctx.strokeStyle = '#173b2e';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(b.x + ox, b.y + oy, b.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // 粒子
+      for (const pt of state.particles) {
+        ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1);
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x + ox, pt.y + oy, pt.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // 傷害浮字
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const ft of state.floatingTexts) {
+        ctx.globalAlpha = clamp(ft.life / ft.maxLife, 0, 1);
+        ctx.font = '900 ' + Math.round(15 * ft.scale) + 'px "Microsoft JhengHei", sans-serif';
+        ctx.strokeStyle = '#173b2e';
+        ctx.lineWidth = 3.5;
+        ctx.strokeText(ft.text, ft.x + ox, ft.y + oy);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x + ox, ft.y + oy);
+      }
+      ctx.globalAlpha = 1;
+
+      // 動態觸控虛擬搖桿
+      if (joy.active) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 254, 248, 0.65)';
+        ctx.fillStyle = 'rgba(23, 59, 46, 0.25)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(joy.originX, joy.originY, joy.maxR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 209, 102, 0.85)';
+        ctx.beginPath();
+        ctx.arc(
+          joy.originX + joy.dx * joy.maxR,
+          joy.originY + joy.dy * joy.maxR,
+          22, 0, Math.PI * 2
+        );
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    function loop(ts) {
+      if (!lastTs) lastTs = ts;
+      const dt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
+      lastTs = ts;
+
+      step(dt);
+      render();
+
+      if (typeof root.requestAnimationFrame === 'function') {
+        rafId = root.requestAnimationFrame(loop);
+      }
+    }
+
+    function resize() {
+      if (!canvas) return;
+      const dpr = Math.min(2, root.devicePixelRatio || 1);
+      viewW = root.innerWidth || 960;
+      viewH = root.innerHeight || 600;
+      canvas.width = Math.round(viewW * dpr);
+      canvas.height = Math.round(viewH * dpr);
+      canvas.style.width = viewW + 'px';
+      canvas.style.height = viewH + 'px';
+      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function bindInput() {
+      if (!canvas || typeof root.addEventListener !== 'function') return;
+      root.addEventListener('keydown', (e) => {
+        keys[e.code] = true;
+      });
+      root.addEventListener('keyup', (e) => {
+        keys[e.code] = false;
+      });
+      root.addEventListener('blur', () => {
+        for (const k of Object.keys(keys)) keys[k] = false;
+        joy.active = false;
+      });
+
+      canvas.addEventListener('pointerdown', (e) => {
+        if (!state || state.paused || state.ended) return;
+        joy.active = true;
+        joy.pointerId = e.pointerId;
+        joy.originX = e.clientX;
+        joy.originY = e.clientY;
+        joy.dx = 0;
+        joy.dy = 0;
+        if (canvas.setPointerCapture) {
+          try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+      });
+      canvas.addEventListener('pointermove', (e) => {
+        if (!joy.active || e.pointerId !== joy.pointerId) return;
+        const rx = e.clientX - joy.originX;
+        const ry = e.clientY - joy.originY;
+        const d = Math.hypot(rx, ry);
+        const clamped = Math.min(joy.maxR, d);
+        if (d > 0.1) {
+          joy.dx = (rx / d) * (clamped / joy.maxR);
+          joy.dy = (ry / d) * (clamped / joy.maxR);
+        }
+      });
+      const endJoy = (e) => {
+        if (e.pointerId === joy.pointerId) {
+          joy.active = false;
+          joy.pointerId = null;
+          joy.dx = 0;
+          joy.dy = 0;
+        }
+      };
+      canvas.addEventListener('pointerup', endJoy);
+      canvas.addEventListener('pointercancel', endJoy);
+    }
+
+    function startLoop() {
+      resize();
+      if (rafId === null && typeof root.requestAnimationFrame === 'function') {
+        rafId = root.requestAnimationFrame(loop);
+      }
+    }
+
+    return {
+      startRun,
+      continueEndless,
+      pause,
+      resume,
+      stop,
+      step,
+      render,
+      resize,
+      bindInput,
+      startLoop,
+      applyChoice,
+      rerollChoices,
+      generateLevelUpChoices,
+      getEvolvableWeapons,
+      openChest,
+      buildSummary,
+      finishRunEarly,
+      spawnEnemy,
+      gainXp,
+      getState: () => state,
+      setKey: (code, val) => { keys[code] = val; },
+    };
+  }
+
+  MCS.Engine = { createEngine };
+})(typeof window !== 'undefined' ? window : globalThis);

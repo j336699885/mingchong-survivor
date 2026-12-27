@@ -1,0 +1,1297 @@
+/* global window */
+(function (root) {
+  'use strict';
+
+  const MCS = (root.MCS = root.MCS || {});
+  const INK = '#173b2e';
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  function drawEyes(ctx, x, y, gap, r, blink) {
+    for (const side of [-1, 1]) {
+      const ex = x + side * gap;
+      if (blink) {
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = Math.max(1.5, r * 0.45);
+        ctx.beginPath();
+        ctx.moveTo(ex - r, y);
+        ctx.lineTo(ex + r, y);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#1b1d21';
+        ctx.beginPath();
+        ctx.arc(ex, y, r, 0, Math.PI * 2);
+        ctx.fill();
+        // 高光
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(ex - r * 0.32, y - r * 0.32, r * 0.36, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // 可愛腮紅
+      ctx.fillStyle = 'rgba(255, 134, 146, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(ex + side * r * 0.65, y + r * 0.9, r * 0.68, r * 0.38, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawSmile(ctx, x, y, r) {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0.18 * Math.PI, 0.82 * Math.PI);
+    ctx.stroke();
+  }
+
+  // Q 版繪本風 8 隻鳴蟲主角
+  function drawInsect(ctx, id, x, y, scale, t, opts) {
+    const o = opts || {};
+    const flip = o.flip ? -1 : 1;
+    const hitFlash = o.hitFlash || false;
+    const bob = Math.sin(t * 7.5 + (o.phase || 0)) * 2.2;
+    const wingBeat = Math.sin(t * 18) * 0.18;
+    const blink = o.blink !== undefined ? o.blink : (Math.sin(t * 0.9) > 0.985);
+    const ins = (MCS.Data && MCS.Data.INSECT_MAP[id]) || { color: '#58a83c', accent: '#f5b942', belly: '#eef7e9' };
+
+    ctx.save();
+    ctx.translate(x, y + bob);
+    ctx.scale(scale * flip, scale);
+
+    // 地面柔影
+    if (o.shadow !== false) {
+      ctx.fillStyle = 'rgba(10, 32, 24, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(0, 19 - bob * 0.5, 16, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    const bodyColor = hitFlash ? '#ffffff' : ins.color;
+    const bellyColor = hitFlash ? '#ffffff' : ins.belly;
+    const accentColor = hitFlash ? '#ffe8a3' : ins.accent;
+
+    if (id === 'cicada' || id === 'glasscicada') {
+      const isGlass = id === 'glasscicada';
+      // 透明雙翅
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.translate(side * 6, -4);
+        ctx.rotate(side * (0.45 + wingBeat));
+        ctx.fillStyle = isGlass ? 'rgba(173, 232, 244, 0.72)' : 'rgba(235, 250, 224, 0.78)';
+        ctx.beginPath();
+        ctx.ellipse(side * 12, 8, 15, 7.5, side * 0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = isGlass ? '#2b8fb8' : '#3a6b54';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        // 翅脈
+        ctx.beginPath();
+        ctx.moveTo(0, 4);
+        ctx.lineTo(side * 18, 10);
+        ctx.stroke();
+        ctx.restore();
+      }
+      // 胖嘟嘟身體
+      ctx.fillStyle = bodyColor;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 14, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 肚皮共鳴箱
+      ctx.fillStyle = bellyColor;
+      ctx.beginPath();
+      ctx.ellipse(0, 8, 9.5, 8.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // 領巾 / 月光星冠
+      if (isGlass) {
+        ctx.fillStyle = accentColor;
+        ctx.beginPath();
+        ctx.moveTo(-7, -14);
+        ctx.lineTo(-4, -22);
+        ctx.lineTo(0, -16);
+        ctx.lineTo(4, -23);
+        ctx.lineTo(7, -14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = accentColor;
+        ctx.beginPath();
+        ctx.ellipse(0, -1, 11, 4.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      // 臉部大眼
+      drawEyes(ctx, 0, -6.5, 6.2, 3.3, blink);
+      drawSmile(ctx, 0, -3.5, 3.2);
+      // 麥克風 / 指揮棒
+      if (isGlass) {
+        ctx.strokeStyle = '#6b4c2e';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(12, 6);
+        ctx.lineTo(22, -8);
+        ctx.stroke();
+        ctx.fillStyle = '#ffe066';
+        ctx.beginPath();
+        ctx.arc(22, -9, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(11, 5);
+        ctx.lineTo(17, -4);
+        ctx.stroke();
+        ctx.fillStyle = '#94a3b8';
+        ctx.beginPath();
+        ctx.arc(17.5, -6, 4.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
+    } else if (id === 'cricket' || id === 'kingcricket') {
+      const isKing = id === 'kingcricket';
+      // 長長觸角
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(side * 5, -13);
+        ctx.quadraticCurveTo(side * 16, -24 + Math.sin(t * 6) * 2, side * 22, -16);
+        ctx.stroke();
+      }
+      // 翹翹後腳
+      ctx.fillStyle = bodyColor;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(-13, 8, 6.5, 4.5, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 小翅膀
+      ctx.fillStyle = isKing ? '#f5b82e' : '#c6925c';
+      ctx.save();
+      ctx.translate(-8, 1);
+      ctx.rotate(-0.4 - wingBeat);
+      ctx.beginPath();
+      ctx.ellipse(-7, 2, 10, 5.2, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      // 身體與頭
+      ctx.fillStyle = bodyColor;
+      ctx.beginPath();
+      ctx.ellipse(0, 3, 14, 14.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 肚皮 / 蟀王金紋
+      ctx.fillStyle = bellyColor;
+      ctx.beginPath();
+      ctx.ellipse(1, 7.5, 8.5, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (isKing) {
+        // 金黃王冠與雙金斑
+        ctx.fillStyle = '#ffd447';
+        ctx.beginPath();
+        ctx.moveTo(-9, -11);
+        ctx.lineTo(-6, -21);
+        ctx.lineTo(0, -14);
+        ctx.lineTo(6, -21);
+        ctx.lineTo(9, -11);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // 霸氣紅披風領巾
+        ctx.fillStyle = '#e63946';
+        ctx.beginPath();
+        ctx.ellipse(0, 1, 11.5, 3.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // 眼神更帥氣
+        ctx.fillStyle = '#ffef9f';
+        ctx.beginPath();
+        ctx.arc(-5.5, -5.5, 3.2, 0, Math.PI * 2);
+        ctx.arc(5.5, -5.5, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#111827';
+        ctx.beginPath();
+        ctx.arc(-5, -5.5, 1.8, 0, Math.PI * 2);
+        ctx.arc(6, -5.5, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        drawEyes(ctx, 0.5, -5.5, 5.8, 3.1, blink);
+        drawSmile(ctx, 0.5, -2.5, 3);
+      }
+      // 小刮胡棒 / 音符刀
+      ctx.strokeStyle = isKing ? '#ffd447' : '#d97706';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(10, 6);
+      ctx.lineTo(20, -4);
+      ctx.stroke();
+    } else if (id === 'katydid' || id === 'locust') {
+      const isLocust = id === 'locust';
+      // 葉狀大翅
+      ctx.fillStyle = isLocust ? '#94cc52' : '#4fa83c';
+      ctx.save();
+      ctx.translate(-6, 0);
+      ctx.rotate(-0.35 - wingBeat * 0.7);
+      ctx.beginPath();
+      ctx.ellipse(-9, 1, 13, 6.5, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      // 強壯跳躍後腿
+      ctx.fillStyle = bodyColor;
+      ctx.beginPath();
+      ctx.ellipse(-10, 10, 8, 5, -0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 圓頭身
+      ctx.fillStyle = bodyColor;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 13, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = bellyColor;
+      ctx.beginPath();
+      ctx.ellipse(1, 7, 8, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // 觸角 + 小花
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-4, -12);
+      ctx.quadraticCurveTo(-14, -22, -20, -14);
+      ctx.moveTo(4, -12);
+      ctx.quadraticCurveTo(13, -24, 18, -16);
+      ctx.stroke();
+      if (!isLocust) {
+        ctx.fillStyle = accentColor;
+        ctx.beginPath();
+        ctx.arc(-7, -11, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        // 蝗哥橘色頭帶
+        ctx.fillStyle = accentColor;
+        roundRectPath(ctx, -11, -12, 22, 4.6, 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      drawEyes(ctx, 1, -5, 5.5, 3, blink);
+      drawSmile(ctx, 1, -2, 2.8);
+      // 木吉他 / 貝斯
+      ctx.save();
+      ctx.translate(10, 6);
+      ctx.rotate(-0.45);
+      ctx.fillStyle = isLocust ? '#d97706' : '#c68b59';
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 7.5, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#5c3b1e';
+      ctx.fillRect(5, -1.6, 12, 3.2);
+      ctx.restore();
+    } else if (id === 'bellcricket') {
+      // 鈴蟲小樂手：奶油黃＋愛心額頭＋銀鈴木琴
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.9;
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(side * 4, -13);
+        ctx.quadraticCurveTo(side * 12, -23, side * 17, -18);
+        ctx.stroke();
+      }
+      ctx.fillStyle = bodyColor;
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 14, 14.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = bellyColor;
+      ctx.beginPath();
+      ctx.ellipse(0, 6.5, 9.5, 7.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // 額頭粉紅小鈴鐺/愛心記號
+      ctx.fillStyle = accentColor;
+      ctx.beginPath();
+      ctx.arc(-2.5, -10, 2.8, 0, Math.PI * 2);
+      ctx.arc(2.5, -10, 2.8, 0, Math.PI * 2);
+      ctx.moveTo(-5, -9);
+      ctx.lineTo(0, -4.5);
+      ctx.lineTo(5, -9);
+      ctx.fill();
+      drawEyes(ctx, 0, -3.5, 5.8, 3.1, blink);
+      drawSmile(ctx, 0, -0.5, 2.6);
+      // 迷你彩虹木琴
+      const colors = ['#ff758f', '#ffd166', '#80ed99', '#64dfdf'];
+      for (let i = 0; i < 4; i++) {
+        ctx.fillStyle = colors[i];
+        ctx.fillRect(6 + i * 4.5, 5, 3.8, 9 - i * 0.8);
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(6 + i * 4.5, 5, 3.8, 9 - i * 0.8);
+      }
+    } else if (id === 'molecricket') {
+      // 土猴・台灣螻蛄：圓滾滾＋花環＋葉子大鼓
+      ctx.fillStyle = bodyColor;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 16, 15.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = bellyColor;
+      ctx.beginPath();
+      ctx.ellipse(0, 7, 10.5, 8.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // 小鏟子前腳
+      ctx.fillStyle = '#c59d78';
+      ctx.beginPath();
+      ctx.ellipse(-15, 5, 5.5, 3.8, -0.4, 0, Math.PI * 2);
+      ctx.ellipse(15, 5, 5.5, 3.8, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 頭頂小花環
+      const fCols = ['#ffe066', '#fffef8', '#ff9ebb', '#ffe066'];
+      for (let i = 0; i < 4; i++) {
+        ctx.fillStyle = fCols[i];
+        ctx.beginPath();
+        ctx.arc(-8 + i * 5.4, -12, 3.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      drawEyes(ctx, 0, -4, 6.2, 2.9, blink);
+      // 鼻子
+      ctx.fillStyle = '#ff9ebb';
+      ctx.beginPath();
+      ctx.ellipse(0, 0.5, 3.5, 2.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      drawSmile(ctx, 0, 2.2, 3.2);
+      // 小鼓
+      ctx.fillStyle = '#f6e7c1';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(14, 10, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#58a83c';
+      ctx.beginPath();
+      ctx.arc(14, 10, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      drawChampionInsect(ctx, id, ins, t, blink, wingBeat, hitFlash);
+    }
+
+    ctx.restore();
+  }
+
+  // 20 位江湖蟀王 Q 版造型繪製（對應範例圖頭飾、武器、配色、道具）
+  function drawChampionInsect(ctx, id, ins, t, blink, wingBeat, hitFlash) {
+    const bodyColor = hitFlash ? '#ffffff' : ins.color;
+    const bellyColor = hitFlash ? '#ffffff' : ins.belly;
+    const accentColor = hitFlash ? '#ffe8a3' : ins.accent;
+
+    // 觸角（大多數角色皆有）
+    if (id !== 'bamboo_ronin' && id !== 'oolong_brother') {
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(s * 5, -13);
+        ctx.quadraticCurveTo(s * 14, -23 + Math.sin(t * 6) * 2, s * 19, -15);
+        ctx.stroke();
+      }
+    }
+
+    // 背後翅膀／披風／旗幟
+    if (id === 'pinghe_gold' || id === 'causeway_boss' || id === 'flame_general') {
+      ctx.fillStyle = id === 'causeway_boss' ? '#7f1d1d' : '#e63946';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-10, -2);
+      ctx.quadraticCurveTo(-24, 12 + Math.sin(t * 7) * 2, -16, 19);
+      ctx.lineTo(14, 16);
+      ctx.lineTo(10, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'pink_tail') {
+      // 蓬鬆粉紅尾巴
+      ctx.fillStyle = '#ff99c8';
+      ctx.beginPath();
+      ctx.ellipse(-16, 7, 10, 7, -0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'bagua_tiger') {
+      // 紅底「虎」字戰旗
+      ctx.strokeStyle = '#6b4226';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-14, 14);
+      ctx.lineTo(-14, -20);
+      ctx.stroke();
+      ctx.fillStyle = '#e63946';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(-14, -20, 12, 11);
+      ctx.strokeRect(-14, -20, 12, 11);
+      ctx.fillStyle = '#ffd166';
+      ctx.font = 'bold 8px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('虎', -8, -11.5);
+    } else {
+      // 小翅膀
+      ctx.save();
+      ctx.translate(-8, 1);
+      ctx.rotate(-0.4 - wingBeat);
+      ctx.fillStyle = id === 'amber_armor' ? 'rgba(255, 240, 160, 0.85)' : 'rgba(225, 240, 230, 0.72)';
+      ctx.beginPath();
+      ctx.ellipse(-7, 2, 10, 5.2, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 圓潤主身體與肚皮
+    ctx.fillStyle = bodyColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.ellipse(0, 3, 14.5, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = bellyColor;
+    ctx.beginPath();
+    ctx.ellipse(0, 8, 9.2, 7.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 頭部／服裝專屬特色
+    if (id === 'black_kong') {
+      // 紅底「俠」頭帶 + 紅拳套
+      ctx.fillStyle = '#e63946';
+      roundRectPath(ctx, -14, -12, 28, 6, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 6px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('俠', 0, -7);
+      ctx.fillStyle = '#e63946';
+      ctx.beginPath();
+      ctx.arc(14, 7, 5.8, 0, Math.PI * 2);
+      ctx.arc(-13, 8, 4.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'golden_throat') {
+      // 綠葉披肩 + 漂浮音符
+      ctx.fillStyle = '#48b566';
+      ctx.beginPath();
+      ctx.ellipse(0, 1, 13, 4.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#48b566';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText('♪', 16, -12 + Math.sin(t * 5) * 2);
+    } else if (id === 'grass_wind') {
+      // 白色疾風頭帶與飄尾
+      ctx.fillStyle = '#e9f7ca';
+      roundRectPath(ctx, -14, -12, 28, 5, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-14, -9);
+      ctx.lineTo(-24, -12 + Math.sin(t * 14) * 3);
+      ctx.lineTo(-22, -6 + Math.sin(t * 14) * 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'huatan_uncle') {
+      // 草繩腰帶
+      ctx.strokeStyle = '#d4a373';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-13, 7);
+      ctx.lineTo(13, 7);
+      ctx.stroke();
+    } else if (id === 'flame_general') {
+      // 雙角紅金戰盔 + 青玉寶劍
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.moveTo(-12, -10);
+      ctx.lineTo(-19, -22);
+      ctx.lineTo(-7, -14);
+      ctx.moveTo(12, -10);
+      ctx.lineTo(19, -22);
+      ctx.lineTo(7, -14);
+      ctx.fill();
+      ctx.stroke();
+      // 青劍
+      ctx.save();
+      ctx.translate(14, 5);
+      ctx.rotate(-0.6);
+      ctx.fillStyle = '#48cae4';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(4, -18);
+      ctx.lineTo(0, -23);
+      ctx.lineTo(-4, -18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    } else if (id === 'bamboo_ronin') {
+      // 寬邊竹斗笠 + 雙竹劍
+      ctx.strokeStyle = '#6b4f2a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-14, 14);
+      ctx.lineTo(15, -14);
+      ctx.stroke();
+      ctx.fillStyle = '#c8a96e';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-24, -7);
+      ctx.lineTo(0, -21);
+      ctx.lineTo(24, -7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'pink_tail') {
+      // 粉紅蝴蝶結
+      ctx.fillStyle = '#ff75a0';
+      ctx.beginPath();
+      ctx.ellipse(-6, -13, 5.5, 3.8, -0.3, 0, Math.PI * 2);
+      ctx.ellipse(6, -13, 5.5, 3.8, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, -13, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'iron_head') {
+      // 銀鐵甲護額
+      ctx.fillStyle = '#cbd5e1';
+      roundRectPath(ctx, -12, -13, 24, 7.5, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.arc(-6, -9.2, 1.5, 0, Math.PI * 2);
+      ctx.arc(6, -9.2, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (id === 'chili_king') {
+      // 紅辣椒冠
+      ctx.fillStyle = '#ef233c';
+      ctx.beginPath();
+      ctx.moveTo(-10, -10);
+      ctx.quadraticCurveTo(0, -24, 14, -14);
+      ctx.quadraticCurveTo(4, -6, -10, -10);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#58a83c';
+      ctx.beginPath();
+      ctx.arc(-10, -11, 3, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (id === 'amber_armor' || id === 'pinghe_gold') {
+      // 小皇冠
+      ctx.fillStyle = '#ffd447';
+      ctx.beginPath();
+      ctx.moveTo(-9, -11);
+      ctx.lineTo(-7, -21);
+      ctx.lineTo(0, -15);
+      ctx.lineTo(7, -21);
+      ctx.lineTo(9, -11);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      if (id === 'pinghe_gold') {
+        // 「平和」金牌
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.arc(12, 9, 5.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#7c2d12';
+        ctx.font = 'bold 5.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('和', 12, 11);
+      }
+    } else if (id === 'ink_assassin') {
+      // 藍忍者圍巾 + 苦無
+      ctx.fillStyle = '#3b82f6';
+      roundRectPath(ctx, -13, -1, 26, 5.2, 2.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath();
+      ctx.moveTo(15, 2);
+      ctx.lineTo(24, -4);
+      ctx.lineTo(18, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'bagua_tiger') {
+      // 虎頭帽耳
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(-9, -12, 4.5, 0, Math.PI * 2);
+      ctx.arc(9, -12, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'sprout_kid') {
+      // 頭頂雙葉嫩芽
+      ctx.strokeStyle = '#3a7d2c';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -12);
+      ctx.lineTo(0, -20);
+      ctx.stroke();
+      ctx.fillStyle = '#80ed99';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(-5, -20, 5.5, 3, -0.5, 0, Math.PI * 2);
+      ctx.ellipse(5, -20, 5.5, 3, 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'oolong_brother') {
+      // 棕色小茶帽 + 小茶杯
+      ctx.fillStyle = '#6b4226';
+      ctx.beginPath();
+      ctx.ellipse(0, -10, 14, 7.5, 0, Math.PI, 0);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fffef8';
+      roundRectPath(ctx, 11, 5, 7, 7, 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'violet_fang') {
+      // 紫電雙角與閃電
+      ctx.strokeStyle = '#e0aaff';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-16, -6);
+      ctx.lineTo(-22, -1);
+      ctx.lineTo(-17, 1);
+      ctx.lineTo(-21, 7);
+      ctx.stroke();
+      // 鋒利白牙
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-4, 0);
+      ctx.lineTo(-2, 4.5);
+      ctx.lineTo(0, 0);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(2, 4.5);
+      ctx.lineTo(4, 0);
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'redbean_girl') {
+      // 小花髮夾 + 紅豆冰杯
+      ctx.fillStyle = '#ff6b81';
+      ctx.beginPath();
+      ctx.arc(-8, -11, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(-8, -11, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffd6e0';
+      roundRectPath(ctx, 11, 3, 8, 9, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(15, 2, 4, Math.PI, 0);
+      ctx.fill();
+    } else if (id === 'causeway_boss') {
+      // 墨鏡 + 大金鍊「帥」
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.arc(0, 5, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'whirlwind_xiang') {
+      // 護目鏡 + 白色武道腰帶
+      ctx.fillStyle = '#f8fafc';
+      roundRectPath(ctx, -13, 3, 26, 4.6, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(-6, -12, 4.2, 0, Math.PI * 2);
+      ctx.arc(6, -12, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'stone_tough') {
+      // 金黃「石敢當」守護牌
+      ctx.fillStyle = '#f5b942';
+      roundRectPath(ctx, -5, -16, 10, 10, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#7c2d12';
+      ctx.font = 'bold 6px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('石', 0, -9);
+    }
+
+    // 臉部眼睛（墨鏡大帥改戴帥氣黑墨鏡）
+    if (id === 'causeway_boss') {
+      ctx.fillStyle = '#111827';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.6;
+      roundRectPath(ctx, -11, -9, 9.5, 6.2, 2);
+      ctx.fill();
+      roundRectPath(ctx, 1.5, -9, 9.5, 6.2, 2);
+      ctx.fill();
+      ctx.fillRect(-2, -7.2, 4, 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.fillRect(-9, -8, 3, 1.5);
+      ctx.fillRect(3.5, -8, 3, 1.5);
+      drawSmile(ctx, 0, -1, 3);
+    } else {
+      drawEyes(ctx, 0, -5, 5.8, 3.0, blink);
+      if (id !== 'violet_fang') {
+        drawSmile(ctx, 0, -2, 2.8);
+      }
+    }
+  }
+
+  // 7 種生態敵人 + 2 隻巨型 Boss
+  function drawEnemy(ctx, type, x, y, scale, t, opts) {
+    const o = opts || {};
+    const flip = o.flip ? -1 : 1;
+    const hitFlash = o.hitFlash || false;
+    const isElite = o.isElite || false;
+    const slowed = o.slowed || false;
+    const bob = Math.sin(t * 9 + (o.phase || 0)) * 2;
+
+    ctx.save();
+    ctx.translate(x, y + bob);
+    ctx.scale(scale * flip, scale);
+
+    // 地面陰影
+    ctx.fillStyle = 'rgba(10, 28, 20, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(0, 14, 14, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 菁英金圈
+    if (isElite) {
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 2, 21, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    const flashCol = (normal) => (hitFlash ? '#ffffff' : slowed ? '#7bdff2' : normal);
+
+    if (type === 'ant') {
+      ctx.fillStyle = flashCol('#6f4e37');
+      ctx.beginPath();
+      ctx.ellipse(-7, 4, 6.5, 5.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(2, 3, 5.5, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(10, 0, 6.5, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(12, -2, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#111';
+      ctx.beginPath();
+      ctx.arc(12.6, -2, 1.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (type === 'caterpillar') {
+      for (let i = 0; i < 4; i++) {
+        ctx.fillStyle = flashCol(i % 2 === 0 ? '#8bc34a' : '#a8e063');
+        ctx.beginPath();
+        ctx.arc(-12 + i * 7.5, 4 - (i === 3 ? 2 : 0) + Math.sin(t * 8 + i) * 1.4, 7.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#111';
+      ctx.beginPath();
+      ctx.arc(12.5, 0, 2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (type === 'mosquito') {
+      // 翅膀
+      const wb = Math.sin(t * 32) * 0.4;
+      ctx.fillStyle = 'rgba(220, 232, 240, 0.72)';
+      ctx.save();
+      ctx.rotate(wb);
+      ctx.beginPath();
+      ctx.ellipse(-2, -9, 9, 4, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = flashCol('#64748b');
+      ctx.beginPath();
+      ctx.ellipse(0, 1, 10, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 長嘴
+      ctx.strokeStyle = INK;
+      ctx.beginPath();
+      ctx.moveTo(9, 1);
+      ctx.lineTo(19, 3);
+      ctx.stroke();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(5, -1, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (type === 'frog') {
+      ctx.fillStyle = flashCol('#43a047');
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 15, 11.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = flashCol('#c8e6c9');
+      ctx.beginPath();
+      ctx.ellipse(0, 8, 9, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // 凸凸蛙眼
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = flashCol('#43a047');
+        ctx.beginPath();
+        ctx.arc(s * 7.5, -6, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(s * 7.5, -6.5, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#111';
+        ctx.beginPath();
+        ctx.arc(s * 7.8, -6.5, 1.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (type === 'spider') {
+      // 蛛腳
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.1;
+      for (const s of [-1, 1]) {
+        for (let i = -1; i <= 1; i++) {
+          ctx.beginPath();
+          ctx.moveTo(s * 6, i * 4);
+          ctx.lineTo(s * 18, i * 7 - 2);
+          ctx.stroke();
+        }
+      }
+      ctx.fillStyle = flashCol('#6d4c7d');
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 13, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = '#ff9ebb';
+        ctx.beginPath();
+        ctx.arc(s * 4.5, -1, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (type === 'mantis') {
+      ctx.fillStyle = flashCol('#7cb342');
+      ctx.beginPath();
+      ctx.ellipse(-4, 4, 14, 9, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 三角頭
+      ctx.beginPath();
+      ctx.moveTo(6, -12);
+      ctx.lineTo(18, -5);
+      ctx.lineTo(6, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // 鐮刀前足
+      ctx.strokeStyle = '#d9f99d';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(4, 2);
+      ctx.lineTo(14, 11);
+      ctx.lineTo(22, 2);
+      ctx.stroke();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(11, -6, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (type === 'beetle') {
+      ctx.fillStyle = flashCol('#5d4037');
+      ctx.beginPath();
+      ctx.ellipse(0, 3, 17, 13.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 獨角
+      ctx.fillStyle = flashCol('#3e2723');
+      ctx.beginPath();
+      ctx.moveTo(10, -3);
+      ctx.quadraticCurveTo(22, -16, 26, -11);
+      ctx.quadraticCurveTo(20, -4, 14, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.arc(9, -1, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (type === 'hornet_boss') {
+      // 虎頭蜂巡邏長（中 Boss）
+      const wb = Math.sin(t * 34) * 0.25;
+      for (const s of [-1, 1]) {
+        ctx.save();
+        ctx.translate(s * 8, -10);
+        ctx.rotate(s * (0.4 + wb));
+        ctx.fillStyle = 'rgba(255, 251, 235, 0.78)';
+        ctx.beginPath();
+        ctx.ellipse(s * 14, -4, 20, 9, s * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      // 黃黑條紋腹
+      ctx.fillStyle = flashCol('#f59e0b');
+      ctx.beginPath();
+      ctx.ellipse(-6, 4, 26, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      if (!hitFlash) {
+        ctx.fillStyle = '#1f2937';
+        ctx.fillRect(-20, -13, 7, 34);
+        ctx.fillRect(-6, -16, 7, 39);
+        ctx.fillRect(8, -12, 6, 31);
+      }
+      // 蜂尾針
+      ctx.fillStyle = '#1f2937';
+      ctx.beginPath();
+      ctx.moveTo(-30, 4);
+      ctx.lineTo(-42, 6);
+      ctx.lineTo(-29, 12);
+      ctx.closePath();
+      ctx.fill();
+      // 頭盔與怒目
+      ctx.fillStyle = flashCol('#fbbf24');
+      ctx.beginPath();
+      ctx.arc(16, -2, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.ellipse(22, -4, 5, 4, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(15, -10);
+      ctx.lineTo(27, -6);
+      ctx.stroke();
+    } else if (type === 'toad_king_boss') {
+      // 暗夜噪音巨蟾王（最終 Boss）
+      ctx.fillStyle = flashCol('#2e6b54');
+      ctx.beginPath();
+      ctx.ellipse(0, 6, 36, 26, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 膨脹鳴囊
+      const puff = 1 + Math.sin(t * 6) * 0.14;
+      ctx.fillStyle = flashCol('#fbbf24');
+      ctx.beginPath();
+      ctx.ellipse(0, 14, 24 * puff, 15 * puff, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 巨眼與王冠
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = flashCol('#2e6b54');
+        ctx.beginPath();
+        ctx.arc(s * 18, -16, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(s * 18, -16, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#111';
+        ctx.beginPath();
+        ctx.arc(s * 19, -16, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // 暗金王冠
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.moveTo(-14, -22);
+      ctx.lineTo(-10, -39);
+      ctx.lineTo(0, -28);
+      ctx.lineTo(10, -39);
+      ctx.lineTo(14, -22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // 夏夜森林草地背景（無縫程序式瓦片，零外部圖檔）
+  function seededRand(n) {
+    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+    return x - Math.floor(x);
+  }
+
+  function drawBackground(ctx, camX, camY, w, h, t) {
+    // 基礎深邃暖綠夏夜草皮
+    ctx.fillStyle = '#183f33';
+    ctx.fillRect(0, 0, w, h);
+
+    const tile = 160;
+    const startX = Math.floor((camX - w / 2) / tile) - 1;
+    const endX = Math.ceil((camX + w / 2) / tile) + 1;
+    const startY = Math.floor((camY - h / 2) / tile) - 1;
+    const endY = Math.ceil((camY + h / 2) / tile) + 1;
+
+    for (let gx = startX; gx <= endX; gx++) {
+      for (let gy = startY; gy <= endY; gy++) {
+        const seed = gx * 73856093 ^ gy * 19349663;
+        const wx = gx * tile - (camX - w / 2);
+        const wy = gy * tile - (camY - h / 2);
+
+        // 柔和草坪斑塊（棋盤感低對比繪本層次）
+        ctx.fillStyle = (gx + gy) % 2 === 0 ? 'rgba(34, 82, 62, 0.55)' : 'rgba(22, 62, 48, 0.45)';
+        ctx.fillRect(wx, wy, tile, tile);
+
+        // 小徑 / 苔石
+        const r0 = seededRand(seed + 1);
+        if (r0 > 0.72) {
+          ctx.fillStyle = 'rgba(61, 108, 79, 0.42)';
+          ctx.beginPath();
+          ctx.ellipse(wx + 80, wy + 80, 42, 26, r0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 草叢筆觸
+        for (let i = 0; i < 3; i++) {
+          const rx = seededRand(seed + 10 + i * 3) * (tile - 24) + 12;
+          const ry = seededRand(seed + 11 + i * 3) * (tile - 24) + 12;
+          ctx.strokeStyle = 'rgba(110, 178, 106, 0.36)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(wx + rx, wy + ry);
+          ctx.lineTo(wx + rx - 4, wy + ry - 8);
+          ctx.moveTo(wx + rx, wy + ry);
+          ctx.lineTo(wx + rx + 4, wy + ry - 9);
+          ctx.stroke();
+        }
+
+        // 小白花 / 粉紅野花 / 小蘑菇
+        const rFlower = seededRand(seed + 25);
+        if (rFlower > 0.58) {
+          const fx = wx + seededRand(seed + 26) * (tile - 40) + 20;
+          const fy = wy + seededRand(seed + 27) * (tile - 40) + 20;
+          ctx.fillStyle = rFlower > 0.8 ? '#ffccd5' : '#fff8dc';
+          ctx.beginPath();
+          ctx.arc(fx, fy, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#f5b942';
+          ctx.beginPath();
+          ctx.arc(fx, fy, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (rFlower < 0.14) {
+          const mx = wx + seededRand(seed + 28) * (tile - 40) + 20;
+          const my = wy + seededRand(seed + 29) * (tile - 40) + 20;
+          ctx.fillStyle = '#f5ebe0';
+          ctx.fillRect(mx - 2.5, my, 5, 6);
+          ctx.fillStyle = '#e07a5f';
+          ctx.beginPath();
+          ctx.arc(mx, my, 6.5, Math.PI, 0);
+          ctx.fill();
+        }
+
+        // 夏夜暖光木燈籠（低密度裝飾增加繪本氛圍）
+        if (seededRand(seed + 99) > 0.91) {
+          const lx = wx + 80;
+          const ly = wy + 80;
+          const glowR = 52 + Math.sin(t * 2.4 + gx + gy) * 5;
+          const grad = ctx.createRadialGradient(lx, ly, 4, lx, ly, glowR);
+          grad.addColorStop(0, 'rgba(255, 224, 120, 0.22)');
+          grad.addColorStop(1, 'rgba(255, 224, 120, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(lx, ly, glowR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // 飄動裝飾螢火蟲（螢幕空間，極低成本）
+    ctx.fillStyle = 'rgba(255, 238, 130, 0.6)';
+    for (let i = 0; i < 16; i++) {
+      const fx = ((seededRand(i * 17 + 1) * w + Math.sin(t * 0.5 + i) * 45) % w + w) % w;
+      const fy = ((seededRand(i * 17 + 2) * h + Math.cos(t * 0.4 + i * 2) * 35) % h + h) % h;
+      const alpha = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.2 + i * 1.9));
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(fx, fy, 2 + (i % 2), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // 繪製寶石 / 道具 / 燈籠 / 樂譜寶箱
+  function drawProp(ctx, prop, x, y, t) {
+    const bob = Math.sin(t * 5 + (prop.phase || 0)) * 2.5;
+    ctx.save();
+    ctx.translate(x, y + bob);
+
+    if (prop.kind === 'xp') {
+      const color = prop.tier === 3 ? '#ffd166' : prop.tier === 2 ? '#80ed99' : '#72efdd';
+      const r = prop.tier === 3 ? 9 : prop.tier === 2 ? 7.5 : 6;
+      ctx.fillStyle = color;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -r);
+      ctx.lineTo(r * 0.8, 0);
+      ctx.lineTo(0, r);
+      ctx.lineTo(-r * 0.8, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // 小光點
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(-r * 0.22, -r * 0.25, r * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (prop.kind === 'coin') {
+      ctx.fillStyle = '#ffcb3b';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#9a5b00';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('♪', 0, 0.5);
+    } else if (prop.kind === 'heal') {
+      ctx.fillStyle = '#ff6b81';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(-5, -1.8, 10, 3.6);
+      ctx.fillRect(-1.8, -5, 3.6, 10);
+    } else if (prop.kind === 'magnet') {
+      ctx.fillStyle = '#4ea8de';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 1, 5, Math.PI, 0, false);
+      ctx.stroke();
+    } else if (prop.kind === 'bomb') {
+      ctx.fillStyle = '#ffd166';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#e76f51';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('✦', 0, 0.5);
+    } else if (prop.kind === 'chest') {
+      // 金邊樂譜寶箱
+      const pulse = 1 + Math.sin(t * 7) * 0.08;
+      ctx.scale(pulse, pulse);
+      ctx.fillStyle = 'rgba(255, 215, 102, 0.28)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#a45a28';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.4;
+      roundRectPath(ctx, -14, -10, 28, 20, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffd166';
+      ctx.fillRect(-14, -2, 28, 4.5);
+      ctx.fillRect(-4, -5, 8, 10);
+    } else if (prop.kind === 'lantern') {
+      // 可破壞的夏夜小燈籠
+      ctx.fillStyle = 'rgba(255, 219, 102, 0.24)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffbe4f';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 10, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#5c3b1e';
+      ctx.fillRect(-6, -13, 12, 3);
+      ctx.fillRect(-5, 10, 10, 3);
+    }
+
+    ctx.restore();
+  }
+
+  MCS.Sprites = {
+    drawInsect,
+    drawEnemy,
+    drawBackground,
+    drawProp,
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
