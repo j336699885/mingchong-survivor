@@ -1559,11 +1559,11 @@
   // 7 部位專屬冠名裝備（每隻角色不共用）
   const EQUIP_SLOTS = [
     { id: 'weapon', name: '武具', emoji: '⚔️', suffix: '專屬武具', baseStats: { might: 0.08, crit: 0.015 } },
-    { id: 'hands', name: '手部護甲', emoji: '🧤', suffix: '前足護手', baseStats: { cooldown: -0.02, area: 0.03 } },
-    { id: 'legs', name: '腿部護甲', emoji: '🥾', suffix: '疾躍護腿', baseStats: { speed: 0.03, magnet: 0.04 } },
-    { id: 'head', name: '頭部護甲', emoji: '🪖', suffix: '觸角戰盔', baseStats: { xpMult: 0.05, crit: 0.015 } },
+    { id: 'hands', name: '手部護甲', emoji: '✋', suffix: '前足護手', baseStats: { cooldown: -0.02, area: 0.03 } },
+    { id: 'legs', name: '腿部護甲', emoji: '👟', suffix: '疾躍護腿', baseStats: { speed: 0.03, magnet: 0.04 } },
+    { id: 'head', name: '頭部護甲', emoji: '👑', suffix: '觸角戰盔', baseStats: { xpMult: 0.05, crit: 0.015 } },
     { id: 'chest', name: '胸部護甲', emoji: '🛡️', suffix: '堅甲胸鎧', baseStats: { maxHp: 15, armor: 1 } },
-    { id: 'abdomen', name: '腹部護甲', emoji: '🪲', suffix: '共鳴腹甲', baseStats: { regen: 0.4, maxHp: 10 } },
+    { id: 'abdomen', name: '腹部護甲', emoji: '🔰', suffix: '共鳴腹甲', baseStats: { regen: 0.4, maxHp: 10 } },
     { id: 'accessory', name: '飾品', emoji: '💎', suffix: '夏夜秘寶飾品', baseStats: { might: 0.05, luck: 0.05, armor: 0.5 } },
   ];
 
@@ -1810,8 +1810,8 @@
   function getEquipEnhanceCost(currentLevel) {
     const lv = Math.max(0, Math.floor(Number(currentLevel) || 0));
     if (lv >= EQUIP_MAX_LEVEL) return 0;
-    // 每次強化所需金音幣：500, 1000, 1500, ..., 5000
-    return (lv + 1) * 500;
+    // 每次強化所需金音幣：100, 200, 300, ..., 1000（升滿 +10 總計 5,500）
+    return (lv + 1) * 100;
   }
 
   function getEquipDisplayName(item) {
@@ -1878,7 +1878,7 @@
     if (!item) return 0;
     const rarityDef = EQUIP_RARITY_MAP[item.rarity];
     const lv = Math.max(0, Math.min(EQUIP_MAX_LEVEL, Math.floor(Number(item.level) || 0)));
-    const spentEnhanceCoins = lv * (lv + 1) * 250; // sum of 500*(1..lv)
+    const spentEnhanceCoins = lv * (lv + 1) * 50; // sum of 100*(1..lv)
     return (rarityDef ? rarityDef.dismantleCoins : 15) + Math.floor(spentEnhanceCoins * 0.5);
   }
 

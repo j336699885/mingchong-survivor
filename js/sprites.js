@@ -1476,10 +1476,100 @@
     ctx.restore();
   }
 
+  const EQUIP_PALETTES = {
+    N: { main: '#cbd5e1', dark: '#64748b', light: '#f1f5f9', gem: '#94a3b8', bg: '#f1f5f9' },
+    R: { main: '#7dd3fc', dark: '#0284c7', light: '#e0f2fe', gem: '#38bdf8', bg: '#e0f2fe' },
+    SR: { main: '#d8b4fe', dark: '#7e22ce', light: '#f3e8ff', gem: '#c084fc', bg: '#f3e8ff' },
+    SSR: { main: '#fcd34d', dark: '#b45309', light: '#fef9c3', gem: '#f59e0b', bg: '#fef3c7' },
+    UR: { main: '#fda4af', dark: '#be123c', light: '#fef08a', gem: '#ef4444', bg: '#fee2e2' },
+    EMPTY: { main: '#e2e8f0', dark: '#94a3b8', light: '#f8fafc', gem: '#cbd5e1', bg: '#f8fafc' },
+  };
+
+  function getEquipmentSvg(slotId, rarity, opts) {
+    const o = opts || {};
+    const size = Math.max(16, Math.round(Number(o.size) || 48));
+    const rar = EQUIP_PALETTES[rarity] ? rarity : 'N';
+    const p = EQUIP_PALETTES[rar];
+    const stroke = rar === 'EMPTY' ? '#94a3b8' : INK;
+    const isTop = rar === 'SSR' || rar === 'UR';
+    const isEmpty = rar === 'EMPTY';
+
+    let art = '';
+    if (slotId === 'weapon') {
+      art =
+        `<path d="M48 10 L54 10 L54 16 L28 42 L22 36 Z" fill="${p.light}" stroke="${stroke}" stroke-width="2.6" stroke-linejoin="round"/>` +
+        `<path d="M48 10 L54 16 L28 42 L25 39 Z" fill="${p.main}"/>` +
+        `<path d="M18 32 L32 46 L27 50 L14 37 Z" fill="${p.dark}" stroke="${stroke}" stroke-width="2.4" stroke-linejoin="round"/>` +
+        `<path d="M16 40 L24 48 L15 56 L9 50 Z" fill="#8b5a2b" stroke="${stroke}" stroke-width="2.4" stroke-linejoin="round"/>` +
+        `<circle cx="11" cy="54" r="4.5" fill="${p.gem}" stroke="${stroke}" stroke-width="2.2"/>` +
+        `<circle cx="24" cy="40" r="3" fill="${p.gem}" stroke="${stroke}" stroke-width="1.8"/>`;
+    } else if (slotId === 'hands') {
+      art =
+        `<path d="M18 30 L18 18 C18 14 24 14 24 18 L24 27 L24 14 C24 10 31 10 31 14 L31 27 L31 15 C31 11 38 11 38 15 L38 28 L38 19 C38 15 45 15 45 19 L45 35 C45 45 39 51 31 51 C23 51 18 45 18 36 Z" fill="${p.main}" stroke="${stroke}" stroke-width="2.6" stroke-linejoin="round"/>` +
+        `<path d="M18 31 L11 34 C8 35 9 41 13 40 L18 38" fill="${p.main}" stroke="${stroke}" stroke-width="2.5" stroke-linecap="round"/>` +
+        `<rect x="17" y="42" width="29" height="11" rx="5" fill="${p.dark}" stroke="${stroke}" stroke-width="2.5"/>` +
+        `<rect x="20" y="29" width="23" height="6" rx="3" fill="${p.light}" stroke="${stroke}" stroke-width="2"/>` +
+        `<circle cx="31.5" cy="47.5" r="3.4" fill="${p.gem}" stroke="${stroke}" stroke-width="1.8"/>`;
+    } else if (slotId === 'legs') {
+      art =
+        `<path d="M24 12 L42 12 L40 39 L51 44 C54 45 55 52 50 53 L18 53 C15 53 15 47 18 45 L22 39 Z" fill="${p.main}" stroke="${stroke}" stroke-width="2.6" stroke-linejoin="round"/>` +
+        `<path d="M22 12 L44 12 L44 21 L22 21 Z" fill="${p.dark}" stroke="${stroke}" stroke-width="2.4" stroke-linejoin="round"/>` +
+        `<path d="M23 28 L41 28 L40 35 L23 35 Z" fill="${p.light}" stroke="${stroke}" stroke-width="2"/>` +
+        `<path d="M18 50 L52 50 L51 54 L17 54 Z" fill="${p.dark}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>` +
+        `<path d="M22 22 L10 15 L14 25 L9 27 L21 31 Z" fill="${p.light}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>` +
+        `<circle cx="33" cy="16.5" r="3" fill="${p.gem}" stroke="${stroke}" stroke-width="1.8"/>`;
+    } else if (slotId === 'head') {
+      art =
+        `<path d="M22 21 L12 9 L19 15" fill="none" stroke="${stroke}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>` +
+        `<path d="M42 21 L52 9 L45 15" fill="none" stroke="${stroke}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>` +
+        `<path d="M14 39 C14 23 22 16 32 16 C42 16 50 23 50 39 L47 50 L37 44 L32 49 L27 44 L17 50 Z" fill="${p.main}" stroke="${stroke}" stroke-width="2.6" stroke-linejoin="round"/>` +
+        `<path d="M29 12 L35 12 L37 28 L27 28 Z" fill="${p.dark}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>` +
+        `<path d="M19 33 Q32 29 45 33 L43 41 Q32 37 21 41 Z" fill="${p.light}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>` +
+        `<circle cx="32" cy="24" r="3.6" fill="${p.gem}" stroke="${stroke}" stroke-width="1.8"/>`;
+    } else if (slotId === 'chest') {
+      art =
+        `<path d="M14 15 L23 12 L32 19 L41 12 L50 15 L54 27 L46 30 L43 52 L21 52 L18 30 L10 27 Z" fill="${p.main}" stroke="${stroke}" stroke-width="2.6" stroke-linejoin="round"/>` +
+        `<path d="M14 15 L23 12 L25 26 L12 28 Z" fill="${p.dark}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>` +
+        `<path d="M50 15 L41 12 L39 26 L52 28 Z" fill="${p.dark}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>` +
+        `<path d="M21 42 Q32 38 43 42 L43 52 L21 52 Z" fill="${p.dark}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>` +
+        `<path d="M24 27 Q32 24 40 27" fill="none" stroke="${p.light}" stroke-width="3" stroke-linecap="round"/>` +
+        `<path d="M32 24 L38 32 L32 40 L26 32 Z" fill="${p.gem}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>`;
+    } else if (slotId === 'abdomen') {
+      art =
+        `<path d="M14 23 Q32 13 50 23 L48 33 Q32 25 16 33 Z" fill="${p.light}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="round"/>` +
+        `<path d="M15 31 Q32 23 49 31 L46 42 Q32 35 18 42 Z" fill="${p.main}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="round"/>` +
+        `<path d="M18 40 Q32 34 46 40 L42 52 Q32 56 22 52 Z" fill="${p.dark}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="round"/>` +
+        `<path d="M32 21 L39 30 L32 39 L25 30 Z" fill="${p.gem}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>` +
+        `<circle cx="32" cy="30" r="2.2" fill="#ffffff"/>`;
+    } else {
+      // accessory：星光飾品墜鍊
+      art =
+        `<path d="M20 12 Q32 4 44 12 Q38 22 32 26 Q26 22 20 12 Z" fill="none" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round"/>` +
+        `<circle cx="32" cy="24" r="4" fill="${p.light}" stroke="${stroke}" stroke-width="2.2"/>` +
+        `<path d="M32 26 L46 37 L40 53 L24 53 L18 37 Z" fill="${p.dark}" stroke="${stroke}" stroke-width="2.6" stroke-linejoin="round"/>` +
+        `<path d="M32 29 L42 38 L37 49 L27 49 L22 38 Z" fill="${p.main}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/>` +
+        `<path d="M32 31 L37 39 L32 47 L27 39 Z" fill="${p.gem}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/>` +
+        `<circle cx="29.5" cy="36" r="2" fill="#ffffff" opacity="0.85"/>`;
+    }
+
+    const bgCircle = isEmpty
+      ? `<circle cx="32" cy="32" r="26" fill="${p.bg}" stroke="${stroke}" stroke-width="1.8" stroke-dasharray="4 3" opacity="0.7"/>`
+      : `<circle cx="32" cy="32" r="28" fill="${p.bg}" stroke="${p.dark}" stroke-width="1.8" opacity="0.85"/>`;
+    const sparkle = isTop
+      ? `<path d="M52 10 L53.5 14.5 L58 16 L53.5 17.5 L52 22 L50.5 17.5 L46 16 L50.5 14.5 Z" fill="#fef08a" stroke="${stroke}" stroke-width="1.4"/>` +
+        (rar === 'UR'
+          ? `<path d="M12 12 L13 15 L16 16 L13 17 L12 20 L11 17 L8 16 L11 15 Z" fill="#fde047" stroke="${stroke}" stroke-width="1.2"/>`
+          : '')
+      : '';
+
+    return `<svg class="equip-svg" viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true">${bgCircle}${art}${sparkle}</svg>`;
+  }
+
   MCS.Sprites = {
     drawInsect,
     drawEnemy,
     drawBackground,
     drawProp,
+    getEquipmentSvg,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1077,10 +1077,18 @@ button {
 .gacha-drop.rarity-border-SSR { border-color: #f59e0b; background: #fffbeb; }
 .gacha-drop.rarity-border-UR { border-color: #dc2626; background: linear-gradient(160deg, #fef2f2, #fef9c3); box-shadow: 0 0 12px rgba(239, 68, 68, 0.35); }
 
+.equip-svg {
+  display: block;
+  flex: none;
+  margin: 0 auto;
+}
+
 .gacha-equip-icon {
-  font-size: 2rem;
-  line-height: 1.1;
-  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60px;
+  margin-bottom: 6px;
 }
 
 .gacha-drop small {
@@ -1147,7 +1155,10 @@ button {
 }
 
 .vault-slot-icon {
-  font-size: 1.3rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
 }
 
 .vault-slot b {
@@ -1217,11 +1228,11 @@ button {
 .vault-card-title {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
-.vault-card-title span {
-  font-size: 1.45rem;
+.vault-card-title .equip-svg {
+  margin: 0;
 }
 
 .vault-card-title b {

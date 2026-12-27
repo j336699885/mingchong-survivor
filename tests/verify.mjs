@@ -823,16 +823,25 @@ test('地獄衝榜難度：開局高壓、滿強化＋全傳說裝遠超無強�
 });
 
 test('7 部位專屬冠名裝備、5 稀有度、+10 10倍數強化與收藏庫排序', () => {
-  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js']);
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/sprites.js']);
   const D = sb.MCS.Data;
   const S = sb.MCS.Storage;
+  const SP = sb.MCS.Sprites;
   S.reset();
 
   assert.equal(D.EQUIP_SLOTS.length, 7, '應有 7 個裝備部位');
   assert.equal(D.EQUIP_RARITIES.length, 5, '應有 5 個稀有度級別');
 
-  // 強化費用為 500, 1000, 1500, ..., 5000，+10 後為 0
-  const expectedCosts = Array.from({ length: 10 }, (_, i) => (i + 1) * 500);
+  // 全部 7 部位 × 5 稀有度 + EMPTY 皆能產生合法內嵌 SVG 圖示
+  for (const sl of D.EQUIP_SLOTS) {
+    for (const rId of [...D.EQUIP_RARITIES.map((r) => r.id), 'EMPTY']) {
+      const svg = SP.getEquipmentSvg(sl.id, rId, { size: 48 });
+      assert.ok(svg.startsWith('<svg ') && svg.endsWith('</svg>'), `${sl.id}/${rId} SVG 格式無效`);
+    }
+  }
+
+  // 強化費用為 100, 200, 300, ..., 1000，+10 後為 0
+  const expectedCosts = Array.from({ length: 10 }, (_, i) => (i + 1) * 100);
   for (let lv = 0; lv < 10; lv++) {
     assert.equal(D.getEquipEnhanceCost(lv), expectedCosts[lv], `+${lv}→+${lv + 1} 費用應為 ${expectedCosts[lv]}`);
   }
@@ -874,7 +883,7 @@ test('7 部位專屬冠名裝備、5 稀有度、+10 10倍數強化與收藏庫�
     { uid: 'eq_3', insectId: 'cicada', slot: 'legs', rarity: 'SR', level: 3, obtainedAt: 200 },
   ];
   S.get().equippedGear = {};
-  S.get().coins = 50000;
+  S.get().coins = 10000;
   S.save();
 
   assert.equal(S.equipItem('eq_1').ok, true);
@@ -887,14 +896,14 @@ test('7 部位專屬冠名裝備、5 稀有度、+10 10倍數強化與收藏庫�
   assert.equal(S.dismantleEquip('eq_1').ok, false);
   assert.equal(S.dismantleEquip('eq_1').reason, 'equipped');
 
-  // 強化 eq_1 從 +0 到 +10（總花費 500 + 1000 + ... + 5000 = 27,500）
+  // 強化 eq_1 從 +0 到 +10（總花費 100 + 200 + ... + 1000 = 5,500）
   for (let i = 0; i < 10; i++) {
     const r = S.enhanceEquip('eq_1');
     assert.equal(r.ok, true);
     assert.equal(r.level, i + 1);
-    assert.equal(r.cost, (i + 1) * 500);
+    assert.equal(r.cost, (i + 1) * 100);
   }
-  assert.equal(S.get().coins, 50000 - 27500);
+  assert.equal(S.get().coins, 10000 - 5500);
   assert.equal(S.enhanceEquip('eq_1').ok, false);
   assert.equal(S.enhanceEquip('eq_1').reason, 'max_level');
 

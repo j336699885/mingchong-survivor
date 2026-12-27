@@ -752,10 +752,13 @@
               const rarDef = D.EQUIP_RARITY_MAP[item.rarity];
               const ins = D.INSECT_MAP[item.insectId];
               const statText = D.formatEquipStatsText(D.getEquipStats(item));
+              const equipIcon = MCS.Sprites && MCS.Sprites.getEquipmentSvg
+                ? MCS.Sprites.getEquipmentSvg(item.slot, item.rarity, { size: 58 })
+                : (slotDef ? slotDef.emoji : '⚔️');
               return (
                 '<div class="gacha-drop rarity-border-' + item.rarity + '">' +
                 '<span class="dex-rarity rarity-badge rarity-' + item.rarity + '">' + item.rarity + ' ' + escapeHtml(rarDef ? rarDef.name : '') + '</span>' +
-                '<div class="gacha-equip-icon">' + (slotDef ? slotDef.emoji : '⚔️') + '</div>' +
+                '<div class="gacha-equip-icon">' + equipIcon + '</div>' +
                 '<b>' + escapeHtml(r.label) + '</b>' +
                 '<small>' + escapeHtml(slotDef ? slotDef.name : '') + '・專屬：' + escapeHtml(ins ? ins.name : '') + '</small>' +
                 '<small style="color:var(--teal-dark);font-weight:700">' + escapeHtml(statText) + '</small>' +
@@ -882,18 +885,24 @@
           const eq = MCS.Storage.getEquippedItem(vaultCharId, sl.id);
           if (eq) {
             const rarDef = D.EQUIP_RARITY_MAP[eq.rarity];
+            const slotIcon = MCS.Sprites && MCS.Sprites.getEquipmentSvg
+              ? MCS.Sprites.getEquipmentSvg(sl.id, eq.rarity, { size: 38 })
+              : sl.emoji;
             return (
               '<div class="vault-slot filled">' +
               '<span class="rarity-badge rarity-' + eq.rarity + '" style="font-size:0.62rem;padding:1px 5px">' + eq.rarity + ' +' + eq.level + '</span>' +
-              '<span class="vault-slot-icon">' + sl.emoji + '</span>' +
+              '<span class="vault-slot-icon">' + slotIcon + '</span>' +
               '<b>' + escapeHtml(sl.name) + '</b>' +
               '<small>' + escapeHtml(rarDef ? rarDef.name : '') + '</small>' +
               '</div>'
             );
           }
+          const emptyIcon = MCS.Sprites && MCS.Sprites.getEquipmentSvg
+            ? MCS.Sprites.getEquipmentSvg(sl.id, 'EMPTY', { size: 34 })
+            : sl.emoji;
           return (
             '<div class="vault-slot">' +
-            '<span class="vault-slot-icon" style="opacity:0.45">' + sl.emoji + '</span>' +
+            '<span class="vault-slot-icon" style="opacity:0.75">' + emptyIcon + '</span>' +
             '<b>' + escapeHtml(sl.name) + '</b>' +
             '<small class="muted">未穿戴</small>' +
             '</div>'
@@ -947,13 +956,16 @@
         const disBtnHtml = '<button type="button" class="btn small secondary" data-dis-uid="' + item.uid + '"' +
           (equipped ? ' disabled title="請先卸下再分解"' : '') + '>分解 +' + refund.toLocaleString() + '♪</button>';
 
+        const cardIcon = MCS.Sprites && MCS.Sprites.getEquipmentSvg
+          ? MCS.Sprites.getEquipmentSvg(item.slot, item.rarity, { size: 42 })
+          : (slotDef ? slotDef.emoji : '⚔️');
         return (
           '<div class="vault-card rarity-border-' + item.rarity + (equipped ? ' is-equipped' : '') + '">' +
           '<div class="vault-card-top">' +
           '<span class="rarity-badge rarity-' + item.rarity + '">' + item.rarity + ' ' + escapeHtml(rarDef ? rarDef.name : '') + '</span>' +
           '<b>' + (equipped ? '✓ 裝備中・' : '') + '+' + item.level + '</b>' +
           '</div>' +
-          '<div class="vault-card-title"><span>' + (slotDef ? slotDef.emoji : '⚔️') + '</span><b>' + escapeHtml(D.getEquipDisplayName(item)) + '</b></div>' +
+          '<div class="vault-card-title">' + cardIcon + '<b>' + escapeHtml(D.getEquipDisplayName(item)) + '</b></div>' +
           '<div class="vault-card-meta"><span>' + escapeHtml(slotDef ? slotDef.name : '') + '・專屬：' + escapeHtml(ins ? ins.name : '') + '</span><span>' + formatEquipDate(item.obtainedAt) + '</span></div>' +
           '<div class="vault-card-stats">' + escapeHtml(statText) + '</div>' +
           '<div class="vault-card-actions">' + equipBtnHtml + enhBtnHtml + disBtnHtml + '</div>' +
