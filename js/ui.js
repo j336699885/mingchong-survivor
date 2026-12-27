@@ -925,9 +925,9 @@
         const enhBtnHtml = isMax
           ? '<button type="button" class="btn small secondary" disabled>已滿 +10</button>'
           : '<button type="button" class="btn small gold" data-enh-uid="' + item.uid + '"' +
-            (st.coins < enhCost ? ' disabled' : '') + '>強化 +' + (item.level + 1) + '（' + enhCost + '♪）</button>';
+            (st.coins < enhCost ? ' disabled' : '') + '>強化 +' + (item.level + 1) + '（' + enhCost.toLocaleString() + '♪）</button>';
         const disBtnHtml = '<button type="button" class="btn small secondary" data-dis-uid="' + item.uid + '"' +
-          (equipped ? ' disabled title="請先卸下再分解"' : '') + '>分解 +' + refund + '♪</button>';
+          (equipped ? ' disabled title="請先卸下再分解"' : '') + '>分解 +' + refund.toLocaleString() + '♪</button>';
 
         return (
           '<div class="vault-card rarity-border-' + item.rarity + (equipped ? ' is-equipped' : '') + '">' +
@@ -983,7 +983,7 @@
             renderVault();
             refreshMenu();
           } else if (res.reason === 'not_enough_coins') {
-            showToast('金音幣不足（需要 ' + res.cost + ' ♪）');
+            showToast('金音幣不足（需要 ' + res.cost.toLocaleString() + ' ♪）');
           }
         });
       });
@@ -994,7 +994,7 @@
           const res = MCS.Storage.dismantleEquip(btn.dataset.disUid);
           if (res.ok) {
             MCS.Audio.playChest();
-            showToast('已分解裝備，獲得 +' + res.refund + ' 金音幣');
+            showToast('已分解裝備，獲得 +' + res.refund.toLocaleString() + ' 金音幣');
             renderVault();
             refreshMenu();
           }

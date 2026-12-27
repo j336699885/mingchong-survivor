@@ -795,14 +795,25 @@ test('地獄衝榜難度：開局高壓、滿強化＋全傳說裝遠超無強�
   assert.ok(stMax.stats.armor > stRaw.stats.armor + 10, '滿裝減傷應遠高於無強化');
   assert.ok(stMax.stats.regen > stRaw.stats.regen + 2, '滿裝回血應遠高於無強化');
 
-  // 跑 120 秒地獄衝榜模擬（搭配繞圈走位），滿裝角色應存活且觸發地獄突襲事件
+  // 跑 120 秒地獄衝榜模擬（搭配拉打閃避走位），滿裝角色應存活且觸發地獄突襲事件
   const dt = 0.05;
   for (let i = 0; i < Math.ceil(120 / dt); i++) {
-    const ph = i % 160;
-    engMax.setKey('KeyD', ph < 40);
-    engMax.setKey('KeyS', ph >= 40 && ph < 80);
-    engMax.setKey('KeyA', ph >= 80 && ph < 120);
-    engMax.setKey('KeyW', ph >= 120);
+    let rx = 0;
+    let ry = 0;
+    for (const e of stMax.enemies) {
+      const dx = stMax.player.x - e.x;
+      const dy = stMax.player.y - e.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > 0.1 && d2 < 240 * 240) {
+        const w = 1 / Math.max(20, d2);
+        rx += dx * w;
+        ry += dy * w;
+      }
+    }
+    engMax.setKey('KeyD', rx > 0.0001);
+    engMax.setKey('KeyA', rx < -0.0001);
+    engMax.setKey('KeyS', ry > 0.0001);
+    engMax.setKey('KeyW', ry < -0.0001);
     engMax.step(dt);
     if (stMax.ended) break;
   }
@@ -820,8 +831,8 @@ test('7 部位專屬冠名裝備、5 稀有度、+10 10倍數強化與收藏庫�
   assert.equal(D.EQUIP_SLOTS.length, 7, '應有 7 個裝備部位');
   assert.equal(D.EQUIP_RARITIES.length, 5, '應有 5 個稀有度級別');
 
-  // 強化費用為 10 的倍數（10, 20, ..., 100），+10 後為 0
-  const expectedCosts = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+  // 強化費用為 10 的次方增長（10, 100, 1000, ..., 10^10），+10 後為 0
+  const expectedCosts = Array.from({ length: 10 }, (_, i) => Math.pow(10, i + 1));
   for (let lv = 0; lv < 10; lv++) {
     assert.equal(D.getEquipEnhanceCost(lv), expectedCosts[lv], `+${lv}→+${lv + 1} 費用應為 ${expectedCosts[lv]}`);
   }
@@ -863,7 +874,7 @@ test('7 部位專屬冠名裝備、5 稀有度、+10 10倍數強化與收藏庫�
     { uid: 'eq_3', insectId: 'cicada', slot: 'legs', rarity: 'SR', level: 3, obtainedAt: 200 },
   ];
   S.get().equippedGear = {};
-  S.get().coins = 1000;
+  S.get().coins = 20000000000;
   S.save();
 
   assert.equal(S.equipItem('eq_1').ok, true);
@@ -876,14 +887,14 @@ test('7 部位專屬冠名裝備、5 稀有度、+10 10倍數強化與收藏庫�
   assert.equal(S.dismantleEquip('eq_1').ok, false);
   assert.equal(S.dismantleEquip('eq_1').reason, 'equipped');
 
-  // 強化 eq_1 從 +0 到 +10（總花費 10+20+...+100 = 550）
+  // 強化 eq_1 從 +0 到 +10（總花費 10 + 100 + ... + 10^10 = 11,111,111,110）
   for (let i = 0; i < 10; i++) {
     const r = S.enhanceEquip('eq_1');
     assert.equal(r.ok, true);
     assert.equal(r.level, i + 1);
-    assert.equal(r.cost, (i + 1) * 10);
+    assert.equal(r.cost, Math.pow(10, i + 1));
   }
-  assert.equal(S.get().coins, 450);
+  assert.equal(S.get().coins, 20000000000 - 11111111110);
   assert.equal(S.enhanceEquip('eq_1').ok, false);
   assert.equal(S.enhanceEquip('eq_1').reason, 'max_level');
 
