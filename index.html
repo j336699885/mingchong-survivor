@@ -10,16 +10,16 @@
   <meta property="og:description" content="28 位鳴蟲與江湖蟀王夥伴、14 種招式與金色大合奏進化、鳴蟲發聲圖鑑與鈴蟲氣溫計，點開就能直接玩！" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2312362b'/%3E%3Ccircle cx='32' cy='34' r='18' fill='%23ffd166' stroke='%23173b2e' stroke-width='3'/%3E%3Ctext x='32' y='42' font-size='26' text-anchor='middle'%3E%E2%99%AA%3C/text%3E%3C/svg%3E" />
   <title>鳴蟲倖存者：夏夜大合奏</title>
-  <link rel="stylesheet" href="css/style.css?v=20261227e" />
-  <script defer src="js/data.js?v=20261227e"></script>
-  <script defer src="js/storage.js?v=20261227e"></script>
-  <script defer src="js/cloud-config.js?v=20261227e"></script>
-  <script defer src="js/auth.js?v=20261227e"></script>
-  <script defer src="js/audio.js?v=20261227e"></script>
-  <script defer src="js/sprites.js?v=20261227e"></script>
-  <script defer src="js/engine.js?v=20261227e"></script>
-  <script defer src="js/ui.js?v=20261227e"></script>
-  <script defer src="js/main.js?v=20261227e"></script>
+  <link rel="stylesheet" href="css/style.css?v=20261227f" />
+  <script defer src="js/data.js?v=20261227f"></script>
+  <script defer src="js/storage.js?v=20261227f"></script>
+  <script defer src="js/cloud-config.js?v=20261227f"></script>
+  <script defer src="js/auth.js?v=20261227f"></script>
+  <script defer src="js/audio.js?v=20261227f"></script>
+  <script defer src="js/sprites.js?v=20261227f"></script>
+  <script defer src="js/engine.js?v=20261227f"></script>
+  <script defer src="js/ui.js?v=20261227f"></script>
+  <script defer src="js/main.js?v=20261227f"></script>
 </head>
 <body>
   <canvas id="game-canvas" aria-label="鳴蟲倖存者遊戲畫面"></canvas>
@@ -456,6 +456,18 @@
           <button type="button" class="btn secondary big" data-close="scr-login">取消</button>
         </div>
       </form>
+    </div>
+  </section>
+
+  <!-- ===== 再次確認彈窗（高稀有度分解等） ===== -->
+  <section id="scr-confirm" class="modal modal-top hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-box narrow">
+      <h2 id="confirm-title" style="margin:0 0 8px">⚠️ 再次確認</h2>
+      <p id="confirm-message" style="margin:0 0 16px;line-height:1.55;font-weight:700;white-space:pre-line"></p>
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+        <button type="button" class="btn danger big" id="btn-confirm-ok">確定分解</button>
+        <button type="button" class="btn secondary big" id="btn-confirm-cancel">取消</button>
+      </div>
     </div>
   </section>
 

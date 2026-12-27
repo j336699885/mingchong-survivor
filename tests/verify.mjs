@@ -907,6 +907,13 @@ test('7 部位專屬冠名裝備、5 稀有度、+10 10倍數強化與收藏庫�
   assert.deepEqual(S.getSortedEquipment({ sortBy: 'level_desc' }).map((x) => x.uid), ['eq_1', 'eq_3', 'eq_2']);
   assert.deepEqual(S.getSortedEquipment({ sortBy: 'slot' }).map((x) => x.uid), ['eq_1', 'eq_3', 'eq_2']);
 
+  // 分解確認門檻：僅 SSR 以上（SSR / UR）需要再次確認
+  assert.equal(D.needsDismantleConfirm({ rarity: 'N' }), false);
+  assert.equal(D.needsDismantleConfirm({ rarity: 'R' }), false);
+  assert.equal(D.needsDismantleConfirm({ rarity: 'SR' }), false);
+  assert.equal(D.needsDismantleConfirm({ rarity: 'SSR' }), true);
+  assert.equal(D.needsDismantleConfirm({ rarity: 'UR' }), true);
+
   // 分解未裝備物品返還金音幣
   const coinsBeforeDis = S.get().coins;
   const disRes = S.dismantleEquip('eq_2');

@@ -1882,6 +1882,10 @@
     return (rarityDef ? rarityDef.dismantleCoins : 15) + Math.floor(spentEnhanceCoins * 0.5);
   }
 
+  function needsDismantleConfirm(item) {
+    return Boolean(item && EQUIP_RARITY_MAP[item.rarity] && EQUIP_RARITY_MAP[item.rarity].rank >= 4);
+  }
+
   function getWaveAt(elapsedSec) {
     for (let i = 0; i < WAVES.length; i++) {
       if (elapsedSec >= WAVES[i].start && elapsedSec < WAVES[i].end) {
@@ -1945,5 +1949,6 @@
     formatEquipStatsText,
     getEquipPowerScore,
     getEquipDismantleValue,
+    needsDismantleConfirm,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

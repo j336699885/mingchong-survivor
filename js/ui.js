@@ -43,6 +43,7 @@
     let menuAnimId = null;
     let bossBannerTimer = null;
     let lastLevelChoices = null;
+    let pendingConfirmFn = null;
 
     function showToast(msg) {
       const el = $('toast');
@@ -56,12 +57,13 @@
     function hideAllModals() {
       const ids = [
         'scr-levelup', 'scr-chest', 'scr-bugdex', 'scr-upgrades',
-        'scr-gacha', 'scr-vault', 'scr-achievements', 'scr-pause', 'scr-result', 'scr-login', 'scr-recipes', 'scr-leaderboard',
+        'scr-gacha', 'scr-vault', 'scr-achievements', 'scr-pause', 'scr-result', 'scr-login', 'scr-recipes', 'scr-leaderboard', 'scr-confirm',
       ];
       for (const id of ids) {
         const el = $(id);
         if (el) el.classList.add('hidden');
       }
+      pendingConfirmFn = null;
       const banner = $('boss-banner');
       if (banner) banner.classList.add('hidden');
       clearTimeout(bossBannerTimer);
@@ -801,6 +803,20 @@
       }
     }
 
+    function openConfirmModal(opts) {
+      const o = opts || {};
+      if ($('confirm-title')) $('confirm-title').textContent = o.title || '⚠️ 再次確認';
+      if ($('confirm-message')) $('confirm-message').textContent = o.message || '';
+      if ($('btn-confirm-ok')) $('btn-confirm-ok').textContent = o.okText || '確定';
+      pendingConfirmFn = typeof o.onConfirm === 'function' ? o.onConfirm : null;
+      if ($('scr-confirm')) $('scr-confirm').classList.remove('hidden');
+    }
+
+    function closeConfirmModal() {
+      pendingConfirmFn = null;
+      if ($('scr-confirm')) $('scr-confirm').classList.add('hidden');
+    }
+
     // 裝備收藏庫
     function formatEquipDate(ts) {
       const d = new Date(Number(ts) || Date.now());
@@ -988,16 +1004,38 @@
         });
       });
 
+      const doDismantle = (uid) => {
+        const res = MCS.Storage.dismantleEquip(uid);
+        if (res.ok) {
+          MCS.Audio.playChest();
+          showToast('已分解裝備，獲得 +' + res.refund.toLocaleString() + ' 金音幣');
+          renderVault();
+          refreshMenu();
+        }
+      };
+
       grid.querySelectorAll('button[data-dis-uid]').forEach((btn) => {
         btn.addEventListener('click', () => {
           MCS.Audio.unlock();
-          const res = MCS.Storage.dismantleEquip(btn.dataset.disUid);
-          if (res.ok) {
-            MCS.Audio.playChest();
-            showToast('已分解裝備，獲得 +' + res.refund.toLocaleString() + ' 金音幣');
-            renderVault();
-            refreshMenu();
+          const uid = btn.dataset.disUid;
+          const item = MCS.Storage.get().equipmentInventory.find((x) => x.uid === uid);
+          if (!item) return;
+          if (D.needsDismantleConfirm(item)) {
+            const rarDef = D.EQUIP_RARITY_MAP[item.rarity];
+            const refund = D.getEquipDismantleValue(item);
+            MCS.Audio.playClick();
+            openConfirmModal({
+              title: '⚠️ 分解高稀有度裝備確認',
+              message:
+                '確定要分解【' + item.rarity + ' ' + (rarDef ? rarDef.name : '') + '】' +
+                D.getEquipDisplayName(item) + ' (+' + item.level + ') 嗎？\n' +
+                '分解後裝備將永久消失，並返還 +' + refund.toLocaleString() + ' 金音幣。',
+              okText: '確定分解',
+              onConfirm: () => doDismantle(uid),
+            });
+            return;
           }
+          doDismantle(uid);
         });
       });
     }
@@ -1402,6 +1440,21 @@
           renderVault();
         });
       }
+      if ($('btn-confirm-ok')) {
+        $('btn-confirm-ok').addEventListener('click', () => {
+          MCS.Audio.unlock();
+          const fn = pendingConfirmFn;
+          closeConfirmModal();
+          if (fn) fn();
+        });
+      }
+      if ($('btn-confirm-cancel')) {
+        $('btn-confirm-cancel').addEventListener('click', () => {
+          MCS.Audio.playClick();
+          closeConfirmModal();
+        });
+      }
+
       if ($('vault-filter-rarity')) {
         $('vault-filter-rarity').addEventListener('change', (e) => {
           vaultFilterRarity = e.target.value;
@@ -1665,7 +1718,9 @@
           return;
         }
         if (e.code === 'Escape' || e.code === 'KeyP') {
-          if (!$('scr-vault').classList.contains('hidden')) {
+          if (!$('scr-confirm').classList.contains('hidden')) {
+            closeConfirmModal();
+          } else if (!$('scr-vault').classList.contains('hidden')) {
             $('scr-vault').classList.add('hidden');
             refreshMenu();
           } else if (!$('scr-leaderboard').classList.contains('hidden')) {

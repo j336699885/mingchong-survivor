@@ -759,6 +759,21 @@ button {
   overflow-y: auto;
 }
 
+.modal-top {
+  z-index: 65;
+}
+
+.btn.danger {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #7f1d1d;
+  box-shadow: 0 4px 0 #7f1d1d;
+}
+
+.btn.danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
 .modal-box {
   width: min(760px, 100%);
   max-height: 92vh;
