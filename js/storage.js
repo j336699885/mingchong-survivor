@@ -38,6 +38,7 @@
       evolutionsTriggered: 0,
       bestTime: 0,
       bestKills: 0,
+      bestBossDamage: 0,
       settings: {
         bgm: true,
         sfx: true,
@@ -95,6 +96,7 @@
     merged.evolutionsTriggered = Math.max(0, Math.floor(Number(merged.evolutionsTriggered) || 0));
     merged.bestTime = Math.max(0, Number(merged.bestTime) || 0);
     merged.bestKills = Math.max(0, Math.floor(Number(merged.bestKills) || 0));
+    merged.bestBossDamage = Math.max(0, Math.floor(Number(merged.bestBossDamage) || 0));
 
     // 確保初始鳴蟲一定解鎖
     const unlockedSet = new Set(def.unlockedInsects);
@@ -319,8 +321,135 @@
     if (summary.victory) s.clears += 1;
     if ((summary.time || 0) > s.bestTime) s.bestTime = summary.time;
     if ((summary.kills || 0) > s.bestKills) s.bestKills = summary.kills;
+    if ((summary.finalBossDamage || 0) > (s.bestBossDamage || 0)) {
+      s.bestBossDamage = Math.floor(summary.finalBossDamage || 0);
+    }
     save({ immediate: true });
     return getClaimableAchievements();
+  }
+
+  // ===== 排行榜工具（每週一 00:00 自動重新結算）=====
+  const LB_STORAGE_KEY = 'mingchong_survivor_leaderboard_v1';
+  let memoryLeaderboard = [];
+
+  function pad2(n) {
+    return String(n).padStart(2, '0');
+  }
+
+  function getDayKey(dateObj) {
+    const d = dateObj ? new Date(dateObj) : new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+
+  function getWeekKey(dateObj) {
+    const d = dateObj ? new Date(dateObj) : new Date();
+    // 以週一為一週開始（0=週日 -> 退回 6 天）
+    const day = d.getDay();
+    const diff = day === 0 ? -6 : 1 - day;
+    const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() + diff);
+    return getDayKey(monday);
+  }
+
+  function getNextWeekResetMs(dateObj) {
+    const d = dateObj ? new Date(dateObj) : new Date();
+    const day = d.getDay();
+    const daysToNextMon = day === 0 ? 1 : 8 - day;
+    const nextMon = new Date(d.getFullYear(), d.getMonth(), d.getDate() + daysToNextMon, 0, 0, 0, 0);
+    return nextMon.getTime();
+  }
+
+  function readLocalLeaderboardRaw() {
+    try {
+      if (typeof root.localStorage !== 'undefined') {
+        const txt = root.localStorage.getItem(LB_STORAGE_KEY);
+        if (txt) {
+          const parsed = JSON.parse(txt);
+          if (Array.isArray(parsed)) return parsed;
+        }
+        return [];
+      }
+    } catch (_) {}
+    return memoryLeaderboard.slice();
+  }
+
+  function writeLocalLeaderboardRaw(list) {
+    memoryLeaderboard = list.slice();
+    try {
+      if (typeof root.localStorage !== 'undefined') {
+        root.localStorage.setItem(LB_STORAGE_KEY, JSON.stringify(list));
+      }
+    } catch (_) {}
+  }
+
+  function aggregateLeaderboard(rows, period, nowDate) {
+    const dayKey = getDayKey(nowDate);
+    const weekKey = getWeekKey(nowDate);
+    const filtered = rows.filter((r) => (period === 'today' ? r.dayKey === dayKey : r.weekKey === weekKey));
+
+    const bestDmgByAcc = new Map();
+    const bestTimeByAcc = new Map();
+    for (const r of filtered) {
+      const key = r.account || 'guest';
+      const curD = bestDmgByAcc.get(key);
+      if (!curD || r.bossDamage > curD.bossDamage || (r.bossDamage === curD.bossDamage && r.playTime > curD.playTime)) {
+        bestDmgByAcc.set(key, r);
+      }
+      const curT = bestTimeByAcc.get(key);
+      if (!curT || r.playTime > curT.playTime || (r.playTime === curT.playTime && r.bossDamage > curT.bossDamage)) {
+        bestTimeByAcc.set(key, r);
+      }
+    }
+
+    const topDamage = Array.from(bestDmgByAcc.values())
+      .filter((r) => r.bossDamage > 0)
+      .sort((a, b) => b.bossDamage - a.bossDamage || b.playTime - a.playTime)
+      .slice(0, 20);
+    const topTime = Array.from(bestTimeByAcc.values())
+      .filter((r) => r.playTime > 0)
+      .sort((a, b) => b.playTime - a.playTime || b.bossDamage - a.bossDamage)
+      .slice(0, 20);
+
+    return {
+      period: period === 'today' ? 'today' : 'week',
+      dayKey,
+      weekKey,
+      nextResetMs: getNextWeekResetMs(nowDate),
+      topDamage,
+      topTime,
+    };
+  }
+
+  function recordLeaderboardRun(entry, nowDate) {
+    const d = nowDate ? new Date(nowDate) : new Date();
+    const dayKey = getDayKey(d);
+    const weekKey = getWeekKey(d);
+    // 每週重新結算：自動清除非本週紀錄
+    const list = readLocalLeaderboardRaw().filter((r) => r && r.weekKey === weekKey);
+    list.push({
+      account: String(entry.account || 'guest'),
+      displayName: String(entry.displayName || '訪客'),
+      insectId: String(entry.insectId || 'cicada'),
+      bossDamage: Math.max(0, Math.floor(Number(entry.bossDamage) || 0)),
+      playTime: Math.max(0, Math.floor(Number(entry.playTime) || 0)),
+      dayKey,
+      weekKey,
+      createdAt: d.getTime(),
+    });
+    // 保留最近 400 筆避免無限膨脹
+    writeLocalLeaderboardRaw(list.slice(-400));
+    return getLeaderboard('week', d);
+  }
+
+  function getLeaderboard(period, nowDate) {
+    const d = nowDate ? new Date(nowDate) : new Date();
+    const weekKey = getWeekKey(d);
+    const currentRows = readLocalLeaderboardRaw().filter((r) => r && r.weekKey === weekKey);
+    writeLocalLeaderboardRaw(currentRows);
+    return aggregateLeaderboard(currentRows, period, d);
+  }
+
+  function clearLeaderboard() {
+    writeLocalLeaderboardRaw([]);
   }
 
   function getClaimableAchievements() {
@@ -461,6 +590,12 @@
     markEvolutionDiscovered,
     answerQuiz,
     recordRunResult,
+    getDayKey,
+    getWeekKey,
+    getNextWeekResetMs,
+    recordLeaderboardRun,
+    getLeaderboard,
+    clearLeaderboard,
     getClaimableAchievements,
     claimAchievement,
     claimAllAchievements,

@@ -302,6 +302,46 @@
     notify();
   }
 
+  async function submitLeaderboard(summary) {
+    if (!summary) return null;
+    const entry = {
+      account: isAuthenticated() ? user.account : 'guest',
+      displayName: isAuthenticated() ? user.displayName : '訪客',
+      insectId: summary.insectId || 'cicada',
+      bossDamage: Math.max(0, Math.floor(Number(summary.finalBossDamage) || 0)),
+      playTime: Math.max(0, Math.floor(Number(summary.time) || 0)),
+    };
+
+    if (mode === 'server') {
+      try {
+        const res = await root.fetch('/api/leaderboard', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(entry),
+          keepalive: true,
+        });
+        if (res.ok) return await res.json();
+      } catch (_) {}
+    }
+
+    return MCS.Storage.recordLeaderboardRun(entry);
+  }
+
+  async function fetchLeaderboard(period) {
+    const p = period === 'today' ? 'today' : 'week';
+    if (mode === 'server') {
+      try {
+        const res = await root.fetch('/api/leaderboard?period=' + encodeURIComponent(p), {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (res.ok) return await res.json();
+      } catch (_) {}
+    }
+    return MCS.Storage.getLeaderboard(p);
+  }
+
   MCS.Auth = {
     validateAccount,
     formatDisplayName,
@@ -312,6 +352,8 @@
     isCloudSyncActive,
     scheduleCloudSave,
     flushCloudSave,
+    submitLeaderboard,
+    fetchLeaderboard,
     loginWithCredentials,
     logout,
   };

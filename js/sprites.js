@@ -1066,6 +1066,194 @@
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+    } else if (type === 'eternal_boss') {
+      // 10:00 無法擊敗最終 BOSS：寂靜夜神・暗黑鳴煞
+      const auraR = 46 + Math.sin(t * 7) * 5;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.85)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.rotate(t * 2.2);
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI * 2 * i) / 6;
+        ctx.beginPath();
+        ctx.arc(0, 0, auraR - 6, a, a + 0.55);
+        ctx.stroke();
+      }
+      ctx.restore();
+      // 暗紫羽翼
+      const wb = Math.sin(t * 14) * 0.2;
+      for (const s of [-1, 1]) {
+        ctx.save();
+        ctx.translate(s * 16, -6);
+        ctx.rotate(s * (0.35 + wb));
+        ctx.fillStyle = flashCol('#3b0764');
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(s * 34, -20);
+        ctx.lineTo(s * 26, 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      // 神煞本體
+      ctx.fillStyle = flashCol('#1e1b4b');
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 28, 30, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 金紫神冠
+      ctx.fillStyle = '#ffd166';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-18, -22);
+      ctx.lineTo(-14, -40);
+      ctx.lineTo(-5, -28);
+      ctx.lineTo(0, -45);
+      ctx.lineTo(5, -28);
+      ctx.lineTo(14, -40);
+      ctx.lineTo(18, -22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // 發光神眼
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(s * 10, -4, 6, 4, s * -0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#a855f7';
+        ctx.beginPath();
+        ctx.arc(s * 10, -4, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (type === 'beetle_boss' || type === 'stag_boss') {
+      const isStag = type === 'stag_boss';
+      ctx.fillStyle = flashCol(isStag ? '#334155' : '#5d4037');
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 26, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isStag ? '#94a3b8' : '#3e2723';
+      ctx.beginPath();
+      if (isStag) {
+        ctx.moveTo(14, -8); ctx.quadraticCurveTo(36, -24, 30, -2);
+        ctx.moveTo(14, 12); ctx.quadraticCurveTo(36, 26, 30, 6);
+      } else {
+        ctx.moveTo(14, -4); ctx.quadraticCurveTo(34, -26, 40, -16);
+        ctx.quadraticCurveTo(28, -4, 20, 6);
+      }
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.arc(14, -2, 4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (type === 'mantis_boss') {
+      ctx.fillStyle = flashCol('#689f38');
+      ctx.beginPath();
+      ctx.ellipse(-4, 4, 22, 16, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#e6ee9c';
+      ctx.beginPath();
+      ctx.moveTo(8, -2); ctx.lineTo(28, -20); ctx.lineTo(24, 4);
+      ctx.moveTo(8, 10); ctx.lineTo(30, 22); ctx.lineTo(24, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.arc(14, -8, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (type === 'spider_boss') {
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      for (const s of [-1, 1]) {
+        for (let i = -1; i <= 1; i++) {
+          ctx.beginPath();
+          ctx.moveTo(s * 10, i * 6);
+          ctx.lineTo(s * 30, i * 12 - 4);
+          ctx.stroke();
+        }
+      }
+      ctx.fillStyle = flashCol('#4a1d6e');
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 24, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.moveTo(0, -4); ctx.lineTo(6, 4); ctx.lineTo(0, 12); ctx.lineTo(-6, 4); ctx.closePath();
+      ctx.fill();
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(s * 7, -6, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (type === 'ant_king_boss') {
+      ctx.fillStyle = flashCol('#b91c1c');
+      ctx.beginPath();
+      ctx.ellipse(-12, 6, 14, 12, 0, 0, Math.PI * 2);
+      ctx.ellipse(2, 4, 12, 11, 0, 0, Math.PI * 2);
+      ctx.ellipse(16, 0, 14, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.moveTo(8, -12); ctx.lineTo(14, -24); ctx.lineTo(20, -14); ctx.lineTo(24, -24); ctx.lineTo(26, -12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(20, -2, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (type === 'centipede_boss') {
+      for (let i = 0; i < 4; i++) {
+        ctx.fillStyle = flashCol(i % 2 === 0 ? '#7c2d12' : '#c2410c');
+        ctx.beginPath();
+        ctx.arc(-18 + i * 12, Math.sin(t * 9 + i) * 3, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(22, -3, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (type === 'bat_boss') {
+      const wb = Math.sin(t * 20) * 0.3;
+      for (const s of [-1, 1]) {
+        ctx.save();
+        ctx.translate(s * 10, -2);
+        ctx.rotate(s * wb);
+        ctx.fillStyle = flashCol('#312e81');
+        ctx.beginPath();
+        ctx.moveTo(0, 0); ctx.lineTo(s * 32, -16); ctx.lineTo(s * 24, 12); ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = flashCol('#1e1b4b');
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 18, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f43f5e';
+      ctx.beginPath();
+      ctx.arc(-6, -2, 3, 0, Math.PI * 2);
+      ctx.arc(6, -2, 3, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     ctx.restore();

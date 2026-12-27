@@ -38,6 +38,30 @@ export function formatDisplayName(account) {
   return `${GRADE_LABELS[grade] || grade}年 ${cls} 班 ${seat} 號`;
 }
 
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+export function getDayKey(dateObj = new Date()) {
+  const d = new Date(dateObj);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+export function getWeekKey(dateObj = new Date()) {
+  const d = new Date(dateObj);
+  const day = d.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  const mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() + diff);
+  return getDayKey(mon);
+}
+
+export function getNextWeekResetMs(dateObj = new Date()) {
+  const d = new Date(dateObj);
+  const day = d.getDay();
+  const daysToNextMon = day === 0 ? 1 : 8 - day;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + daysToNextMon, 0, 0, 0, 0).getTime();
+}
+
 function parseCookies(header) {
   const out = {};
   if (!header) return out;
@@ -210,6 +234,39 @@ export function createAppServer(customConfig) {
         }
         const saved = db.upsertSave(user.account, saveObj);
         return sendJson(res, 200, { ok: true, updatedAt: saved.updatedAt });
+      }
+
+      // 排行榜查詢（本日 / 本週，每週一 00:00 自動重新結算）
+      if (pathname === '/api/leaderboard' && req.method === 'GET') {
+        const period = url.searchParams.get('period') === 'today' ? 'today' : 'week';
+        const now = new Date();
+        const data = db.getLeaderboard(period, getDayKey(now), getWeekKey(now));
+        return sendJson(res, 200, { ok: true, ...data, nextResetMs: getNextWeekResetMs(now) });
+      }
+
+      // 排行榜提交（單輪遊戲結束時自動記錄）
+      if (pathname === '/api/leaderboard' && req.method === 'POST') {
+        const raw = await readBody(req, MAX_AUTH_BYTES);
+        let parsed;
+        try {
+          parsed = JSON.parse(raw);
+        } catch (_) {
+          return sendJson(res, 400, { ok: false, error: 'invalid_json' });
+        }
+        const sessionUser = db.getSessionUser(sid);
+        const now = new Date();
+        db.insertLeaderboardRun({
+          account: sessionUser ? sessionUser.account : 'guest',
+          displayName: sessionUser ? sessionUser.displayName : '訪客',
+          insectId: String((parsed && parsed.insectId) || 'cicada').slice(0, 32),
+          bossDamage: Math.max(0, Math.floor(Number(parsed && parsed.bossDamage) || 0)),
+          playTime: Math.max(0, Math.floor(Number(parsed && parsed.playTime) || 0)),
+          dayKey: getDayKey(now),
+          weekKey: getWeekKey(now),
+          createdAt: now.getTime(),
+        });
+        const data = db.getLeaderboard('week', getDayKey(now), getWeekKey(now));
+        return sendJson(res, 200, { ok: true, ...data, nextResetMs: getNextWeekResetMs(now) });
       }
 
       // 靜態檔案

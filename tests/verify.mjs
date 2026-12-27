@@ -187,8 +187,11 @@ test('完整 310 秒 Headless 實戰模擬（含升級、金色進化、中 Boss
 
   assert.equal(gameOverTriggered, false, '不應異常落敗');
   assert.ok(st.elapsed >= 300 || victoryTriggered, `模擬應至少推進至 300 秒，目前 ${st.elapsed}`);
-  assert.ok(bossEvents.some((e) => e.text.includes('虎頭蜂')), '3:00 中 Boss 虎頭蜂必須登場');
-  assert.ok(bossEvents.some((e) => e.text.includes('巨蟾王')), '5:00 最終 Boss 巨蟾王必須登場');
+  assert.ok(bossEvents.some((e) => e.text.includes('獨角仙王')), '1:00 Boss 獨角仙王必須登場');
+  assert.ok(bossEvents.some((e) => e.text.includes('螳螂')), '2:00 Boss 螳螂必須登場');
+  assert.ok(bossEvents.some((e) => e.text.includes('虎頭蜂')), '3:00 Boss 虎頭蜂必須登場');
+  assert.ok(bossEvents.some((e) => e.text.includes('織網女王')), '4:00 Boss 織網女王必須登場');
+  assert.ok(bossEvents.some((e) => e.text.includes('巨蟾王')), '5:00 Boss 巨蟾王必須登場');
   assert.ok(st.kills > 0, `應擊敗敵人，目前 kills=${st.kills}`);
   assert.ok((st.weaponDamage.sonic_ring || 0) > 0, '主力招式應累計傷害');
 });
@@ -455,6 +458,81 @@ test('鳴蟲知識問答給獎、防重複領幣與存檔保留驗證', () => {
 
   sb.MCS.Storage.load();
   assert.ok(sb.MCS.Storage.get().answeredQuizzes.includes(q1.id));
+});
+
+test('每分鐘 Boss 渲染、10:00 無法擊敗最終 BOSS 加速與免疫減速', () => {
+  const mockCtx = {
+    save() {}, restore() {}, translate() {}, scale() {}, rotate() {},
+    setTransform() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {},
+    arc() {}, ellipse() {}, rect() {}, fill() {}, stroke() {}, fillRect() {},
+    strokeRect() {}, clearRect() {}, fillText() {}, strokeText() {},
+    quadraticCurveTo() {}, arcTo() {},
+    createRadialGradient() { return { addColorStop() {} }; },
+    globalAlpha: 1, fillStyle: '', strokeStyle: '', lineWidth: 1,
+    lineCap: 'round', lineJoin: 'round', font: '', textAlign: 'center', textBaseline: 'middle',
+  };
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/sprites.js', 'js/engine.js']);
+  const D = sb.MCS.Data;
+  const bossEvents = D.EVENTS.filter((ev) => ev.type === 'boss');
+  assert.equal(bossEvents.length, 10, '1:00~10:00 應每分鐘各出現 1 隻 Boss（共 10 隻）');
+  for (const ev of bossEvents) {
+    sb.MCS.Sprites.drawEnemy(mockCtx, ev.enemy, 120, 120, 1.3, 0.5, {});
+  }
+
+  const engine = sb.MCS.Engine.createEngine({
+    onLevelUp: (choices) => engine.applyChoice(choices[0]),
+    onChest: () => engine.resume(),
+  });
+  engine.startRun('cicada', 'normal');
+  const st = engine.getState();
+  st.player.maxHp = 999999;
+  st.player.hp = 999999;
+  // 裝上帶強減速的武器測試免疫減速與累計傷害
+  st.weapons = [{ id: 'ice_shave', level: 5, evolved: true, timer: 0.01 }];
+  const boss = engine.spawnEnemy('eternal_boss', false, { x: 40, y: 0 });
+  assert.equal(boss.unbeatable, true);
+  assert.equal(boss.immuneToSlow, true);
+  const startSpeed = boss.speed;
+  assert.ok(startSpeed < st.stats.speed, '登場初期速度應低於玩家');
+
+  // 模擬推進 130 秒（加速至上限）
+  for (let i = 0; i < 2600; i++) {
+    engine.step(0.05);
+  }
+  assert.equal(boss.dead, false, '最終 BOSS 絕不可被擊敗');
+  assert.equal(boss.slowTimer, 0, '最終 BOSS 不可受減速影響');
+  assert.ok(st.finalBossDamage > 0, `應累計對最終 BOSS 傷害，目前 ${st.finalBossDamage}`);
+  assert.ok(boss.speed > st.stats.speed, `加速完成後速度應略快於玩家 (${boss.speed} vs ${st.stats.speed})`);
+  assert.ok(boss.speed <= st.stats.speed * 1.12, '最終速度應僅比玩家快一點點');
+});
+
+test('排行榜本日/本週統計、同帳號取最佳與每週一自動重新結算', () => {
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js']);
+  const S = sb.MCS.Storage;
+  S.clearLeaderboard();
+
+  const lastWeek = new Date(2026, 11, 20, 20, 0, 0); // 上週日
+  const mon = new Date(2026, 11, 21, 10, 0, 0);      // 本週一
+  const tue = new Date(2026, 11, 22, 15, 0, 0);      // 本週二
+
+  S.recordLeaderboardRun({ account: '50101', displayName: '五年 1 班 1 號', insectId: 'cicada', bossDamage: 99999, playTime: 900 }, lastWeek);
+  // 本週一：50101 兩次成績，只取最佳
+  S.recordLeaderboardRun({ account: '50101', displayName: '五年 1 班 1 號', insectId: 'cicada', bossDamage: 12000, playTime: 610 }, mon);
+  S.recordLeaderboardRun({ account: '50101', displayName: '五年 1 班 1 號', insectId: 'cricket', bossDamage: 25000, playTime: 580 }, mon);
+  // 本週二：50102 上榜
+  S.recordLeaderboardRun({ account: '50102', displayName: '五年 1 班 2 號', insectId: 'pinghe_gold', bossDamage: 18000, playTime: 680 }, tue);
+
+  const todayTue = S.getLeaderboard('today', tue);
+  assert.equal(todayTue.topDamage.length, 1, '本日榜應只含週二紀錄');
+  assert.equal(todayTue.topDamage[0].account, '50102');
+
+  const weekTue = S.getLeaderboard('week', tue);
+  assert.equal(weekTue.topDamage.length, 2, '上週日紀錄應已在跨週一時清除');
+  assert.equal(weekTue.topDamage[0].account, '50101');
+  assert.equal(weekTue.topDamage[0].bossDamage, 25000, '同帳號應取最高傷害');
+  assert.equal(weekTue.topTime[0].account, '50102');
+  assert.equal(weekTue.topTime[0].playTime, 680, '時間榜應以單次最長遊玩時間排序');
+  assert.equal(weekTue.topTime[1].playTime, 610, '50101 時間榜應取最佳 610 秒');
 });
 
 const failed = results.filter((r) => !r.ok);

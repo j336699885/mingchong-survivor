@@ -1573,6 +1573,128 @@ button {
   }
 }
 
+.boss-bar.is-eternal {
+  background: linear-gradient(120deg, rgba(46, 16, 101, 0.94), rgba(88, 28, 135, 0.94));
+  border-color: #e0aaff;
+  box-shadow: 0 0 18px rgba(192, 132, 252, 0.65);
+}
+
+.boss-bar.is-eternal #boss-name {
+  color: #fde047;
+}
+
+.boss-bar.is-eternal #boss-hp-fill {
+  background: linear-gradient(90deg, #c084fc, #fde047, #c084fc);
+}
+
+.res-stats-5 {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.res-stat.highlight {
+  background: linear-gradient(155deg, #fffbe0, #ffe699);
+  border-color: #b45309;
+}
+
+.res-stat.highlight b {
+  color: #b45309;
+}
+
+/* 排行榜 */
+.lb-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.lb-reset-info {
+  font-size: 0.84rem;
+  font-weight: 900;
+  color: var(--teal-dark);
+  background: var(--leaf-bg);
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+
+.lb-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.lb-panel {
+  background: var(--card-soft);
+  border: 2.5px solid var(--line);
+  border-radius: 20px;
+  padding: 12px;
+}
+
+.lb-panel h3 {
+  margin: 0 0 10px;
+  font-size: 1.05rem;
+  text-align: center;
+  color: var(--teal-dark);
+}
+
+.lb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.lb-row {
+  display: grid;
+  grid-template-columns: 36px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  background: #ffffff;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  padding: 7px 10px;
+  font-size: 0.88rem;
+}
+
+.lb-row.me {
+  background: var(--amber-bg);
+  border-color: #b45309;
+}
+
+.lb-rank {
+  text-align: center;
+  font-weight: 900;
+}
+
+.lb-who b {
+  display: block;
+  font-size: 0.88rem;
+}
+
+.lb-who small {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.lb-score {
+  font-weight: 900;
+  color: var(--teal-dark);
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .res-stats-5 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .lb-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Toast */
 #toast {
   position: fixed;

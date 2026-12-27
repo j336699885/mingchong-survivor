@@ -112,6 +112,29 @@ async function runTests() {
     const srvRes = await fetch(`${baseUrl}/server/db.js`);
     assert.equal(srvRes.status, 404);
     console.log('✅ 靜態檔白名單已阻擋 server/ 存取');
+
+    // 排行榜 API（本日／本週最多傷害與單次最長遊玩時間）
+    await fetch(`${baseUrl}/api/leaderboard`, {
+      method: 'POST',
+      headers: { Cookie: loginA2.cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ insectId: 'cicada', bossDamage: 32000, playTime: 650 }),
+    });
+    const loginB2 = await login('50102', '0000');
+    await fetch(`${baseUrl}/api/leaderboard`, {
+      method: 'POST',
+      headers: { Cookie: loginB2.cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ insectId: 'pinghe_gold', bossDamage: 19000, playTime: 720 }),
+    });
+    const lbToday = await (await fetch(`${baseUrl}/api/leaderboard?period=today`)).json();
+    assert.equal(lbToday.ok, true);
+    assert.equal(lbToday.topDamage[0].account, '50101');
+    assert.equal(lbToday.topDamage[0].bossDamage, 32000);
+    assert.equal(lbToday.topTime[0].account, '50102');
+    assert.equal(lbToday.topTime[0].playTime, 720);
+    const lbWeek = await (await fetch(`${baseUrl}/api/leaderboard?period=week`)).json();
+    assert.equal(lbWeek.topDamage.length, 2);
+    assert.ok(lbWeek.nextResetMs > Date.now());
+    console.log('✅ 後端 /api/leaderboard 本日／本週排行與重置時間驗證通過');
   } finally {
     await app.close();
   }

@@ -38,6 +38,20 @@ export function createDb(dbPath) {
       expires_at INTEGER NOT NULL,
       created_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS leaderboard_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      account TEXT NOT NULL,
+      display_name TEXT NOT NULL,
+      insect_id TEXT NOT NULL,
+      boss_damage INTEGER NOT NULL DEFAULT 0,
+      play_time INTEGER NOT NULL DEFAULT 0,
+      day_key TEXT NOT NULL,
+      week_key TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_lb_week ON leaderboard_runs(week_key);
+    CREATE INDEX IF NOT EXISTS idx_lb_day ON leaderboard_runs(day_key);
   `);
 
   const stmtUpsertUser = db.prepare(`
@@ -74,6 +88,17 @@ export function createDb(dbPath) {
   `);
 
   const stmtPurgeSessions = db.prepare('DELETE FROM sessions WHERE expires_at <= ?');
+  const stmtInsertLb = db.prepare(`
+    INSERT INTO leaderboard_runs (account, display_name, insect_id, boss_damage, play_time, day_key, week_key, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const stmtPurgeOldLb = db.prepare('DELETE FROM leaderboard_runs WHERE week_key != ?');
+  const stmtGetLbByDay = db.prepare(
+    'SELECT account, display_name, insect_id, boss_damage, play_time, day_key, week_key, created_at FROM leaderboard_runs WHERE day_key = ?'
+  );
+  const stmtGetLbByWeek = db.prepare(
+    'SELECT account, display_name, insect_id, boss_damage, play_time, day_key, week_key, created_at FROM leaderboard_runs WHERE week_key = ?'
+  );
 
   function formatUser(row) {
     if (!row) return null;
@@ -138,6 +163,61 @@ export function createDb(dbPath) {
 
     purgeExpired() {
       stmtPurgeSessions.run(Date.now());
+    },
+
+    insertLeaderboardRun(entry) {
+      stmtPurgeOldLb.run(entry.weekKey);
+      stmtInsertLb.run(
+        String(entry.account || 'guest'),
+        String(entry.displayName || '訪客'),
+        String(entry.insectId || 'cicada'),
+        Math.max(0, Math.floor(Number(entry.bossDamage) || 0)),
+        Math.max(0, Math.floor(Number(entry.playTime) || 0)),
+        entry.dayKey,
+        entry.weekKey,
+        entry.createdAt || Date.now()
+      );
+    },
+
+    getLeaderboard(period, dayKey, weekKey) {
+      stmtPurgeOldLb.run(weekKey);
+      const rows = period === 'today'
+        ? stmtGetLbByDay.all(dayKey)
+        : stmtGetLbByWeek.all(weekKey);
+
+      const bestDmg = new Map();
+      const bestTime = new Map();
+      for (const row of rows) {
+        const item = {
+          account: row.account,
+          displayName: row.display_name,
+          insectId: row.insect_id,
+          bossDamage: row.boss_damage,
+          playTime: row.play_time,
+          dayKey: row.day_key,
+          weekKey: row.week_key,
+          createdAt: row.created_at,
+        };
+        const curD = bestDmg.get(item.account);
+        if (!curD || item.bossDamage > curD.bossDamage || (item.bossDamage === curD.bossDamage && item.playTime > curD.playTime)) {
+          bestDmg.set(item.account, item);
+        }
+        const curT = bestTime.get(item.account);
+        if (!curT || item.playTime > curT.playTime || (item.playTime === curT.playTime && item.bossDamage > curT.bossDamage)) {
+          bestTime.set(item.account, item);
+        }
+      }
+
+      const topDamage = Array.from(bestDmg.values())
+        .filter((r) => r.bossDamage > 0)
+        .sort((a, b) => b.bossDamage - a.bossDamage || b.playTime - a.playTime)
+        .slice(0, 20);
+      const topTime = Array.from(bestTime.values())
+        .filter((r) => r.playTime > 0)
+        .sort((a, b) => b.playTime - a.playTime || b.bossDamage - a.bossDamage)
+        .slice(0, 20);
+
+      return { period: period === 'today' ? 'today' : 'week', dayKey, weekKey, topDamage, topTime };
     },
 
     close() {

@@ -153,6 +153,9 @@
         coins: 0,
         bossesDefeated: 0,
         evolutions: 0,
+        finalBossDamage: 0,
+        finalBossSpawned: false,
+        reachedFiveMinClear: false,
         level: 1,
         xp: 0,
         xpNext: D.getXpRequired(1),
@@ -303,14 +306,20 @@
       const o = opts || {};
       const isCrit = Math.random() < state.stats.crit;
       const finalDmg = Math.max(1, Math.round(rawDmg * state.stats.might * (isCrit ? 1.8 : 1)));
-      enemy.hp -= finalDmg;
+      if (enemy.unbeatable) {
+        // 10:00 無法擊敗最終 BOSS：不扣至死亡，專注累計總傷害
+        enemy.hp = enemy.maxHp;
+        state.finalBossDamage += finalDmg;
+      } else {
+        enemy.hp -= finalDmg;
+      }
       enemy.hitFlash = 0.1;
 
       if (weaponId) {
         state.weaponDamage[weaponId] = (state.weaponDamage[weaponId] || 0) + finalDmg;
       }
 
-      if (o.knock && enemy.knockResist < 0.99) {
+      if (o.knock && !enemy.unbeatable && enemy.knockResist < 0.99) {
         const dx = enemy.x - (o.srcX !== undefined ? o.srcX : state.player.x);
         const dy = enemy.y - (o.srcY !== undefined ? o.srcY : state.player.y);
         const len = Math.hypot(dx, dy) || 1;
@@ -319,7 +328,7 @@
         enemy.y += (dy / len) * push;
       }
 
-      if (o.slow) {
+      if (o.slow && !enemy.immuneToSlow) {
         enemy.slowTimer = Math.max(enemy.slowTimer, o.slow);
       }
 
@@ -331,12 +340,12 @@
         enemy.x + (Math.random() - 0.5) * 14,
         enemy.y - enemy.radius * 0.8,
         String(finalDmg) + (isCrit ? '!' : ''),
-        isCrit ? '#ffd166' : '#fffef8',
+        enemy.unbeatable ? '#e0aaff' : isCrit ? '#ffd166' : '#fffef8',
         isCrit ? 1.25 : 0.95
       );
       getAudio().playHit();
 
-      if (enemy.hp <= 0) {
+      if (!enemy.unbeatable && enemy.hp <= 0) {
         killEnemy(enemy);
         return true;
       }
@@ -381,13 +390,10 @@
         if (state.activeBoss && state.activeBoss.uid === enemy.uid) {
           state.activeBoss = null;
         }
-        // 擊敗最終巨蟾王且非無盡模式 → 勝利！
-        if (enemy.id === 'toad_king_boss' && !state.mode.endless && !state.victoryPrompted) {
-          state.victoryPrompted = true;
-          state.paused = true;
-          state.ended = true;
-          getAudio().playVictory();
-          onVictory(buildSummary(true));
+        // 擊敗 5:00 巨蟾王記錄成就進度，但不中斷遊戲，持續推進至 10:00 最終 BOSS 挑戰！
+        if (enemy.id === 'toad_king_boss') {
+          state.reachedFiveMinClear = true;
+          addFloatingText(state.player.x, state.player.y - 44, '🎊 擊敗巨蟾王！繼續撐到 10:00 最終 BOSS！', '#ffd166', 1.3);
         }
       }
     }
@@ -456,6 +462,9 @@
         knockResist: def.knockResist,
         isBoss: Boolean(def.isBoss),
         isElite: Boolean(isElite),
+        unbeatable: Boolean(def.unbeatable),
+        immuneToSlow: Boolean(def.immuneToSlow),
+        enrageTime: 0,
         behavior: def.behavior || 'chase',
         actionTimer: 2 + Math.random() * 2,
         hitFlash: 0,
@@ -464,8 +473,14 @@
         phase: Math.random() * 6,
         dead: false,
       };
+      if (e.unbeatable) {
+        e.hp = def.hp;
+        e.maxHp = def.hp;
+        e.speed = Math.round(state.stats.speed * 0.72);
+        state.finalBossSpawned = true;
+      }
       state.enemies.push(e);
-      if (e.isBoss) {
+      if (e.isBoss && (!state.activeBoss || !state.activeBoss.unbeatable || e.unbeatable)) {
         state.activeBoss = e;
       }
       return e;
@@ -1066,7 +1081,7 @@
 
     function buildSummary(victory, extra) {
       return {
-        victory: Boolean(victory),
+        victory: Boolean(victory || state.reachedFiveMinClear || state.elapsed >= 600),
         quitEarly: Boolean(extra && extra.quitEarly),
         insectId: state.insectId,
         modeId: state.modeId,
@@ -1076,6 +1091,8 @@
         coins: state.coins,
         bossesDefeated: state.bossesDefeated,
         evolutions: state.evolutions,
+        finalBossDamage: Math.round(state.finalBossDamage || 0),
+        finalBossSpawned: Boolean(state.finalBossSpawned),
         weaponDamage: Object.assign({}, state.weaponDamage),
       };
     }
@@ -1423,9 +1440,22 @@
           continue;
         }
         if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
-        if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
+        if (e.immuneToSlow) {
+          e.slowTimer = 0;
+        } else if (e.slowTimer > 0) {
+          e.slowTimer = Math.max(0, e.slowTimer - dt);
+        }
 
-        const sp = e.speed * (e.slowTimer > 0 ? 0.55 : 1);
+        // 10:00 無法擊敗最終 BOSS：速度越來越快，最終比玩家快一點點（1.08 倍玩家速度），且不受減速影響
+        let sp;
+        if (e.unbeatable) {
+          e.enrageTime = (e.enrageTime || 0) + dt;
+          const ramp = Math.min(1, e.enrageTime / 120);
+          e.speed = state.stats.speed * (0.72 + ramp * 0.36); // 0.72x -> 1.08x
+          sp = e.speed;
+        } else {
+          sp = e.speed * (e.slowTimer > 0 ? 0.55 : 1);
+        }
         const dx = p.x - e.x;
         const dy = p.y - e.y;
         const d = Math.hypot(dx, dy) || 1;
@@ -1479,6 +1509,46 @@
                 x: e.x, y: e.y,
                 vx: Math.cos(a) * 200, vy: Math.sin(a) * 200,
                 r: 8, dmg: e.dmg, life: 3.0, color: '#fbbf24',
+              });
+            }
+          } else if (e.behavior === 'charger') {
+            e.actionTimer = 3.4;
+            state.telegraphs.push({
+              x: p.x, y: p.y, r: 64, dmg: e.dmg, timer: 0.85, maxTimer: 0.85, owner: e,
+            });
+          } else if (e.behavior === 'blade') {
+            e.actionTimer = 2.6;
+            const baseAng = Math.atan2(dy, dx);
+            for (let k = -2; k <= 2; k++) {
+              const a = baseAng + k * 0.24;
+              state.enemyBullets.push({
+                x: e.x, y: e.y,
+                vx: Math.cos(a) * 235, vy: Math.sin(a) * 235,
+                r: 8, dmg: e.dmg, life: 2.8, color: '#86efac',
+              });
+            }
+          } else if (e.behavior === 'webber') {
+            e.actionTimer = 2.8;
+            const count = 10;
+            for (let k = 0; k < count; k++) {
+              const a = (Math.PI * 2 * k) / count + state.elapsed * 0.7;
+              state.enemyBullets.push({
+                x: e.x, y: e.y,
+                vx: Math.cos(a) * 165, vy: Math.sin(a) * 165,
+                r: 9, dmg: e.dmg, life: 3.4, color: '#c084fc',
+              });
+            }
+          } else if (e.behavior === 'eternal') {
+            e.actionTimer = 2.4;
+            const count = 12;
+            const gap = Math.floor(Math.random() * count);
+            for (let k = 0; k < count; k++) {
+              if (k === gap || k === (gap + 1) % count) continue;
+              const a = (Math.PI * 2 * k) / count + state.elapsed;
+              state.enemyBullets.push({
+                x: e.x, y: e.y,
+                vx: Math.cos(a) * 210, vy: Math.sin(a) * 210,
+                r: 10, dmg: e.dmg, life: 3.5, color: '#c084fc',
               });
             }
           } else if (e.behavior === 'toad') {
@@ -1633,8 +1703,16 @@
         weapons: state.weapons,
         passives: state.passives,
         boss: state.activeBoss && !state.activeBoss.dead
-          ? { name: state.activeBoss.name, hp: state.activeBoss.hp, maxHp: state.activeBoss.maxHp }
+          ? {
+              name: state.activeBoss.name,
+              hp: state.activeBoss.hp,
+              maxHp: state.activeBoss.maxHp,
+              unbeatable: Boolean(state.activeBoss.unbeatable),
+              totalDamage: Math.round(state.finalBossDamage || 0),
+              speedPct: state.stats.speed > 0 ? Math.round((state.activeBoss.speed / state.stats.speed) * 100) : 0,
+            }
           : null,
+        finalBossDamage: Math.round(state.finalBossDamage || 0),
         modeId: state.modeId,
         endless: Boolean(state.mode.endless),
       });

@@ -31,6 +31,7 @@
     let quizFeedback = null;
     let bellTempC = 25;
     let recipesReturnToPause = false;
+    let lbPeriod = 'today';
     let waveBuf = new Uint8Array(128);
     let menuAnimId = null;
     let bossBannerTimer = null;
@@ -48,7 +49,7 @@
     function hideAllModals() {
       const ids = [
         'scr-levelup', 'scr-chest', 'scr-bugdex', 'scr-upgrades',
-        'scr-gacha', 'scr-achievements', 'scr-pause', 'scr-result', 'scr-login', 'scr-recipes',
+        'scr-gacha', 'scr-achievements', 'scr-pause', 'scr-result', 'scr-login', 'scr-recipes', 'scr-leaderboard',
       ];
       for (const id of ids) {
         const el = $(id);
@@ -264,11 +265,18 @@
       const bossBar = $('boss-bar');
       if (info.boss) {
         bossBar.classList.remove('hidden');
-        $('boss-name').textContent = info.boss.name;
-        const bp = Math.max(0, Math.min(100, (info.boss.hp / info.boss.maxHp) * 100));
-        $('boss-hp-fill').style.width = bp + '%';
+        bossBar.classList.toggle('is-eternal', Boolean(info.boss.unbeatable));
+        if (info.boss.unbeatable) {
+          $('boss-name').textContent = '⚡ ' + info.boss.name + '（無法擊敗）｜累計傷害：' + (info.boss.totalDamage || 0).toLocaleString();
+          $('boss-hp-fill').style.width = '100%';
+        } else {
+          $('boss-name').textContent = info.boss.name;
+          const bp = Math.max(0, Math.min(100, (info.boss.hp / info.boss.maxHp) * 100));
+          $('boss-hp-fill').style.width = bp + '%';
+        }
       } else {
         bossBar.classList.add('hidden');
+        bossBar.classList.remove('is-eternal');
       }
 
       // 裝備槽位
@@ -810,6 +818,57 @@
       }).join('');
     }
 
+    // 排行榜（本日 / 本週・每週一 00:00 自動重新結算）
+    function formatResetCountdown(nextResetMs) {
+      const diff = Math.max(0, nextResetMs - Date.now());
+      const days = Math.floor(diff / 86400000);
+      const hrs = Math.floor((diff % 86400000) / 3600000);
+      const mins = Math.floor((diff % 3600000) / 60000);
+      return '下次每週一重置：' + days + ' 天 ' + hrs + ' 時 ' + mins + ' 分後';
+    }
+
+    function renderLbList(el, list, valueFormatter, myAccount) {
+      if (!el) return;
+      if (!list || list.length === 0) {
+        el.innerHTML = '<p class="muted" style="text-align:center;margin:14px 0">目前還沒有紀錄，快來搶下第一名！</p>';
+        return;
+      }
+      const D = MCS.Data;
+      el.innerHTML = list.map((r, i) => {
+        const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '#' + (i + 1);
+        const ins = D.INSECT_MAP[r.insectId];
+        const insName = ins ? ins.name : r.insectId;
+        const isMe = myAccount && r.account === myAccount;
+        return (
+          '<div class="lb-row' + (isMe ? ' me' : '') + '">' +
+          '<span class="lb-rank">' + medal + '</span>' +
+          '<div class="lb-who"><b>' + escapeHtml(r.displayName || r.account) + '</b>' +
+          '<small>' + escapeHtml(insName) + (r.account && r.account !== 'guest' ? '・' + escapeHtml(r.account) : '') + '</small></div>' +
+          '<span class="lb-score">' + valueFormatter(r) + '</span>' +
+          '</div>'
+        );
+      }).join('');
+    }
+
+    async function openLeaderboard(period) {
+      if (period) lbPeriod = period;
+      $('scr-leaderboard').classList.remove('hidden');
+      const tabsEl = $('lb-tabs');
+      if (tabsEl) {
+        tabsEl.querySelectorAll('button[data-period]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.period === lbPeriod);
+        });
+      }
+      const data = MCS.Auth && MCS.Auth.fetchLeaderboard
+        ? await MCS.Auth.fetchLeaderboard(lbPeriod)
+        : MCS.Storage.getLeaderboard(lbPeriod);
+      const st = MCS.Auth ? MCS.Auth.getStatus() : { authenticated: false, user: null };
+      const myAccount = st.authenticated && st.user ? st.user.account : 'guest';
+      $('lb-reset-info').textContent = formatResetCountdown(data.nextResetMs || MCS.Storage.getNextWeekResetMs());
+      renderLbList($('lb-damage-list'), data.topDamage, (r) => r.bossDamage.toLocaleString() + ' 傷', myAccount);
+      renderLbList($('lb-time-list'), data.topTime, (r) => formatTime(r.playTime), myAccount);
+    }
+
     // 暫停
     function openPause() {
       const st = engine.getState();
@@ -828,15 +887,24 @@
     // 結算
     function showResult(summary) {
       const newlyClaimable = MCS.Storage.recordRunResult(summary);
-      if (summary.victory) {
-        $('result-title').textContent = '🎊 夏夜大合奏成功！';
-        $('result-subtitle').textContent = '你擊敗了暗夜噪音巨蟾王，守護了森林的夏夜歌聲！';
+      if (MCS.Auth && MCS.Auth.submitLeaderboard) {
+        MCS.Auth.submitLeaderboard(summary);
+      }
+      if (summary.finalBossSpawned || summary.finalBossDamage > 0) {
+        $('result-title').textContent = '⚡ 最終 BOSS 挑戰結算';
+        $('result-subtitle').textContent = '你對寂靜夜神造成了 ' + (summary.finalBossDamage || 0).toLocaleString() + ' 點傷害，成績已記入夏夜排行榜！';
       } else if (summary.quitEarly) {
         $('result-title').textContent = '🎵 本輪演奏已結束';
         $('result-subtitle').textContent = '已結算本場獲得的 +' + summary.coins + ' 金音幣與紀錄！';
+      } else if (summary.victory) {
+        $('result-title').textContent = '🎊 夏夜大合奏成功！';
+        $('result-subtitle').textContent = '你守護了森林的夏夜歌聲，成績已記入排行榜！';
       } else {
         $('result-title').textContent = '🌙 音樂會暫時落幕';
-        $('result-subtitle').textContent = '別灰心！用獲得的金音幣強化樂團，再來挑戰一次吧！';
+        $('result-subtitle').textContent = '撐到 10:00 挑戰最終 BOSS 寂靜夜神吧！成績已記入排行榜。';
+      }
+      if ($('res-boss-dmg')) {
+        $('res-boss-dmg').textContent = (summary.finalBossDamage || 0).toLocaleString();
       }
       $('res-time').textContent = formatTime(summary.time);
       $('res-level').textContent = 'Lv.' + summary.level;
@@ -861,9 +929,7 @@
         .join('') || '<p class="muted">本場尚未造成傷害</p>';
 
       const endlessBtn = $('btn-res-endless');
-      if (summary.victory) {
-        endlessBtn.classList.remove('hidden');
-      } else {
+      if (endlessBtn) {
         endlessBtn.classList.add('hidden');
       }
 
@@ -970,6 +1036,30 @@
       $('btn-open-gacha').addEventListener('click', () => { MCS.Audio.unlock(); MCS.Audio.playClick(); openGacha(); });
       $('btn-open-ach').addEventListener('click', () => { MCS.Audio.unlock(); MCS.Audio.playClick(); openAchievements(); });
       $('btn-open-recipes').addEventListener('click', () => { MCS.Audio.unlock(); MCS.Audio.playClick(); openRecipes(false); });
+      if ($('btn-open-leaderboard')) {
+        $('btn-open-leaderboard').addEventListener('click', () => {
+          MCS.Audio.unlock();
+          MCS.Audio.playClick();
+          openLeaderboard('today');
+        });
+      }
+      if ($('btn-res-leaderboard')) {
+        $('btn-res-leaderboard').addEventListener('click', () => {
+          MCS.Audio.unlock();
+          MCS.Audio.playClick();
+          openLeaderboard('today');
+        });
+      }
+      const lbTabs = $('lb-tabs');
+      if (lbTabs) {
+        lbTabs.querySelectorAll('button[data-period]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            MCS.Audio.unlock();
+            MCS.Audio.playClick();
+            openLeaderboard(btn.dataset.period);
+          });
+        });
+      }
       $('btn-pause-recipes').addEventListener('click', () => {
         MCS.Audio.unlock();
         MCS.Audio.playClick();
@@ -1181,7 +1271,10 @@
           return;
         }
         if (e.code === 'Escape' || e.code === 'KeyP') {
-          if (!$('scr-recipes').classList.contains('hidden')) {
+          if (!$('scr-leaderboard').classList.contains('hidden')) {
+            $('scr-leaderboard').classList.add('hidden');
+            refreshMenu();
+          } else if (!$('scr-recipes').classList.contains('hidden')) {
             $('btn-recipes-close').click();
           } else if (!$('scr-pause').classList.contains('hidden')) {
             $('btn-resume').click();

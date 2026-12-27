@@ -88,9 +88,13 @@
             <small>完成挑戰領金音幣</small>
             <span class="tile-badge hidden" id="ach-badge">0</span>
           </button>
-          <button type="button" class="menu-tile span-2" id="btn-open-recipes">
+          <button type="button" class="menu-tile" id="btn-open-recipes">
             <b>📖 技能合成表</b>
-            <small>已合成顯示配方・未合成顯示剪影（<span id="menu-recipe-count">0/14</span>）</small>
+            <small>合成配方與剪影（<span id="menu-recipe-count">0/14</span>）</small>
+          </button>
+          <button type="button" class="menu-tile" id="btn-open-leaderboard">
+            <b>🏆 夏夜排行榜</b>
+            <small>本日／本週傷害與最長存活</small>
           </button>
         </div>
 
@@ -325,8 +329,9 @@
     <div class="modal-box">
       <h2 id="result-title" style="margin:0;text-align:center">結算</h2>
       <p id="result-subtitle" class="muted" style="text-align:center;margin:6px 0"></p>
-      <div class="res-stats">
-        <div class="res-stat"><b id="res-time">00:00</b><small>存活時間</small></div>
+      <div class="res-stats res-stats-5">
+        <div class="res-stat highlight"><b id="res-boss-dmg">0</b><small>對最終 BOSS 傷害</small></div>
+        <div class="res-stat highlight"><b id="res-time">00:00</b><small>最終遊玩時間</small></div>
         <div class="res-stat"><b id="res-level">Lv.1</b><small>達成等級</small></div>
         <div class="res-stat"><b id="res-kills">0</b><small>擊敗數量</small></div>
         <div class="res-stat"><b id="res-coins">+0</b><small>獲得金音幣</small></div>
@@ -336,8 +341,36 @@
       <div id="res-damage-list"></div>
       <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px">
         <button type="button" class="btn primary big" id="btn-res-retry">再來一場</button>
+        <button type="button" class="btn gold big" id="btn-res-leaderboard">🏆 查看排行榜</button>
         <button type="button" class="btn gold big hidden" id="btn-res-endless">繼續挑戰無盡夏夜！</button>
         <button type="button" class="btn secondary big" id="btn-res-menu">回主選單</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 排行榜 ===== -->
+  <section id="scr-leaderboard" class="modal hidden">
+    <div class="modal-box wide">
+      <div class="modal-head">
+        <h2>🏆 夏夜排行榜</h2>
+        <button type="button" class="btn small secondary" data-close="scr-leaderboard">返回</button>
+      </div>
+      <div class="lb-topbar">
+        <div id="lb-tabs" class="dex-tabs" style="margin:0">
+          <button type="button" class="dex-tab active" data-period="today">📅 本日榜</button>
+          <button type="button" class="dex-tab" data-period="week">🗓️ 本週榜</button>
+        </div>
+        <div id="lb-reset-info" class="lb-reset-info">每週一 00:00 自動重新結算</div>
+      </div>
+      <div class="lb-grid">
+        <div class="lb-panel">
+          <h3>⚡ 最終 BOSS 最多傷害</h3>
+          <div id="lb-damage-list" class="lb-list"></div>
+        </div>
+        <div class="lb-panel">
+          <h3>⏱ 單次最長遊玩時間</h3>
+          <div id="lb-time-list" class="lb-list"></div>
+        </div>
       </div>
     </div>
   </section>
