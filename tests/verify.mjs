@@ -831,8 +831,8 @@ test('7 部位專屬冠名裝備、5 稀有度、+10 10倍數強化與收藏庫�
   assert.equal(D.EQUIP_SLOTS.length, 7, '應有 7 個裝備部位');
   assert.equal(D.EQUIP_RARITIES.length, 5, '應有 5 個稀有度級別');
 
-  // 強化費用為 10 的次方增長（10, 100, 1000, ..., 10^10），+10 後為 0
-  const expectedCosts = Array.from({ length: 10 }, (_, i) => Math.pow(10, i + 1));
+  // 強化費用為 500, 1000, 1500, ..., 5000，+10 後為 0
+  const expectedCosts = Array.from({ length: 10 }, (_, i) => (i + 1) * 500);
   for (let lv = 0; lv < 10; lv++) {
     assert.equal(D.getEquipEnhanceCost(lv), expectedCosts[lv], `+${lv}→+${lv + 1} 費用應為 ${expectedCosts[lv]}`);
   }
@@ -874,7 +874,7 @@ test('7 部位專屬冠名裝備、5 稀有度、+10 10倍數強化與收藏庫�
     { uid: 'eq_3', insectId: 'cicada', slot: 'legs', rarity: 'SR', level: 3, obtainedAt: 200 },
   ];
   S.get().equippedGear = {};
-  S.get().coins = 20000000000;
+  S.get().coins = 50000;
   S.save();
 
   assert.equal(S.equipItem('eq_1').ok, true);
@@ -887,14 +887,14 @@ test('7 部位專屬冠名裝備、5 稀有度、+10 10倍數強化與收藏庫�
   assert.equal(S.dismantleEquip('eq_1').ok, false);
   assert.equal(S.dismantleEquip('eq_1').reason, 'equipped');
 
-  // 強化 eq_1 從 +0 到 +10（總花費 10 + 100 + ... + 10^10 = 11,111,111,110）
+  // 強化 eq_1 從 +0 到 +10（總花費 500 + 1000 + ... + 5000 = 27,500）
   for (let i = 0; i < 10; i++) {
     const r = S.enhanceEquip('eq_1');
     assert.equal(r.ok, true);
     assert.equal(r.level, i + 1);
-    assert.equal(r.cost, Math.pow(10, i + 1));
+    assert.equal(r.cost, (i + 1) * 500);
   }
-  assert.equal(S.get().coins, 20000000000 - 11111111110);
+  assert.equal(S.get().coins, 50000 - 27500);
   assert.equal(S.enhanceEquip('eq_1').ok, false);
   assert.equal(S.enhanceEquip('eq_1').reason, 'max_level');
 

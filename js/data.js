@@ -1810,8 +1810,8 @@
   function getEquipEnhanceCost(currentLevel) {
     const lv = Math.max(0, Math.floor(Number(currentLevel) || 0));
     if (lv >= EQUIP_MAX_LEVEL) return 0;
-    // 每次強化所需金音幣乘以 10：10, 100, 1000, 10000, ..., 10^10
-    return Math.pow(10, lv + 1);
+    // 每次強化所需金音幣：500, 1000, 1500, ..., 5000
+    return (lv + 1) * 500;
   }
 
   function getEquipDisplayName(item) {
@@ -1878,10 +1878,7 @@
     if (!item) return 0;
     const rarityDef = EQUIP_RARITY_MAP[item.rarity];
     const lv = Math.max(0, Math.min(EQUIP_MAX_LEVEL, Math.floor(Number(item.level) || 0)));
-    let spentEnhanceCoins = 0;
-    for (let i = 1; i <= lv; i++) {
-      spentEnhanceCoins += Math.pow(10, i);
-    }
+    const spentEnhanceCoins = lv * (lv + 1) * 250; // sum of 500*(1..lv)
     return (rarityDef ? rarityDef.dismantleCoins : 15) + Math.floor(spentEnhanceCoins * 0.5);
   }
 
