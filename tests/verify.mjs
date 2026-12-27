@@ -567,6 +567,8 @@ await testAsync('Google Apps Script 跨裝置模式（CORS 無預檢、雲端存
         'text/plain;charset=utf-8',
         'GAS POST 必須使用 text/plain;charset=utf-8 避免 CORS OPTIONS 預檢'
       );
+      assert.notEqual(opts.keepalive, true, 'GAS POST 不可使用 keepalive: true（會被 302 轉址擋下）');
+      assert.equal(opts.redirect, 'follow', 'GAS POST 必須設定 redirect: follow');
       const body = JSON.parse(opts.body);
       if (body.action === 'save_account') {
         remoteSave = body.save;
@@ -646,6 +648,104 @@ await testAsync('Google Apps Script 跨裝置模式（CORS 無預檢、雲端存
   await sb.MCS.Auth.logout();
   assert.equal(sb.MCS.Auth.isAuthenticated(), false);
   assert.equal(store.get('mingchong_survivor_last_account'), undefined);
+});
+
+await testAsync('雙裝置同帳號即時同步、序列化寫入佇列與避免空白雲端檔覆蓋本機進度', async () => {
+  const cloudSaves = new Map();
+  let postCount = 0;
+  let releaseFirstPost = null;
+  let delayFirstPost = false;
+
+  function makeDevice() {
+    const store = new Map();
+    const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/cloud-config.js', 'js/auth.js']);
+    sb.localStorage = {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    };
+    sb.location = { protocol: 'https:', hostname: 'j336699885.github.io' };
+    sb.MCS.CLOUD_API_URL = 'https://script.google.com/macros/s/TEST_ID/exec';
+    sb.fetch = async (url, opts = {}) => {
+      if (opts.method === 'POST') {
+        assert.notEqual(opts.keepalive, true);
+        assert.equal(opts.redirect, 'follow');
+        const body = JSON.parse(opts.body);
+        if (body.action === 'save_account') {
+          postCount += 1;
+          if (delayFirstPost && postCount === 1) {
+            await new Promise((resolve) => { releaseFirstPost = resolve; });
+          }
+          cloudSaves.set(body.account, JSON.parse(JSON.stringify(body.save)));
+          return { ok: true, json: async () => ({ ok: true, account: body.account }) };
+        }
+      }
+      if (String(url).includes('action=load_save')) {
+        const m = String(url).match(/account=([^&]+)/);
+        const acc = m ? decodeURIComponent(m[1]) : '';
+        return { ok: true, json: async () => ({ ok: true, save: cloudSaves.get(acc) || null }) };
+      }
+      return { ok: false, json: async () => ({ ok: false }) };
+    };
+    return sb;
+  }
+
+  const devA = makeDevice();
+  const devB = makeDevice();
+
+  await devA.MCS.Auth.init();
+  await devB.MCS.Auth.init();
+
+  // 裝置 A 登入 50101，賺到 450 金音幣並解鎖新夥伴
+  await devA.MCS.Auth.loginWithCredentials('50101', '0000');
+  devA.MCS.Storage.get().coins = 450;
+  devA.MCS.Storage.get().unlockedInsects.push('black_kong');
+  devA.MCS.Storage.save({ immediate: true });
+  await devA.MCS.Auth.flushCloudSave();
+  assert.equal(cloudSaves.get('50101').coins, 450);
+
+  // 裝置 B 登入同一帳號 50101，應立刻拿到相同進度
+  await devB.MCS.Auth.loginWithCredentials('50101', '0000');
+  assert.equal(devB.MCS.Storage.get().coins, 450);
+  assert.ok(devB.MCS.Storage.get().unlockedInsects.includes('black_kong'));
+
+  // 裝置 B 購買永久強化並上傳
+  const upg = devB.MCS.Storage.buyMetaUpgrade('m_might');
+  assert.equal(upg.ok, true);
+  await devB.MCS.Auth.flushCloudSave();
+  const coinsAfterUpg = devB.MCS.Storage.get().coins;
+  assert.equal(devB.MCS.Storage.get().metaUpgrades.m_might, 1);
+
+  // 裝置 A（未重開分頁）主動同步，應更新成裝置 B 的最新進度
+  const synced = await devA.MCS.Auth.syncFromCloud(true);
+  assert.equal(synced, true);
+  assert.equal(devA.MCS.Storage.get().coins, coinsAfterUpg);
+  assert.equal(devA.MCS.Storage.get().metaUpgrades.m_might, 1);
+
+  // 序列化寫入測試：第一筆慢速寫入尚未完成時送出第二筆，最終雲端必須保留最新一筆
+  postCount = 0;
+  delayFirstPost = true;
+  devA.MCS.Storage.get().coins = 600;
+  devA.MCS.Storage.save({ immediate: true });
+  devA.MCS.Storage.get().coins = 777;
+  devA.MCS.Storage.save({ immediate: true });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(postCount, 1, '前一個寫入進行中時不可同時發出第二個 POST');
+  releaseFirstPost();
+  await devA.MCS.Auth.flushCloudSave();
+  assert.equal(cloudSaves.get('50101').coins, 777, '排隊的第二筆最新存檔必須覆蓋第一筆');
+  delayFirstPost = false;
+
+  // 防止空白雲端存檔覆蓋既有本機進度
+  cloudSaves.set('50102', { coins: 120, runsPlayed: 0, unlockedInsects: ['cicada', 'cricket', 'katydid', 'bellcricket', 'molecricket'], updatedAt: 100 });
+  const devC = makeDevice();
+  await devC.MCS.Auth.init();
+  devC.MCS.Storage.setAccountKey('stu_50102');
+  devC.MCS.Storage.get().coins = 520;
+  devC.MCS.Storage.save({ skipCloud: true });
+  await devC.MCS.Auth.loginWithCredentials('50102', '0000');
+  assert.equal(devC.MCS.Storage.get().coins, 520, '不可被尚未遊玩的空白雲端存檔覆蓋');
+  assert.equal(cloudSaves.get('50102').coins, 520, '既有本機進度應主動補上傳至雲端');
 });
 
 const failed = results.filter((r) => !r.ok);

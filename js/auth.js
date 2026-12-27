@@ -4,9 +4,11 @@
 
   const MCS = (root.MCS = root.MCS || {});
   const LAST_ACCOUNT_KEY = 'mingchong_survivor_last_account';
+  const DIRTY_KEY_PREFIX = 'mingchong_survivor_dirty_';
   const DEFAULT_PASSWORD = '0000';
   const ACCOUNT_RE = /^[1-9](?:0[1-9]|[1-9]\d)(?:0[1-9]|[1-9]\d)$/;
   const GRADE_LABELS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  const memoryDirtyMap = Object.create(null);
 
   let mode = 'offline'; // 'offline' | 'server' | 'gas'
   let authenticated = false;
@@ -14,8 +16,40 @@
   let syncState = 'local'; // 'local' | 'saving' | 'saved' | 'error'
   let saveTimer = null;
   let pendingSnapshot = null;
+  let queuedSnapshot = null;
   let inFlight = null;
+  let lastPullAt = 0;
   const listeners = new Set();
+
+  function markDirty(account) {
+    if (!account) return;
+    memoryDirtyMap[account] = '1';
+    try {
+      if (typeof root.localStorage !== 'undefined') {
+        root.localStorage.setItem(DIRTY_KEY_PREFIX + account, '1');
+      }
+    } catch (_) {}
+  }
+
+  function clearDirty(account) {
+    if (!account) return;
+    delete memoryDirtyMap[account];
+    try {
+      if (typeof root.localStorage !== 'undefined') {
+        root.localStorage.removeItem(DIRTY_KEY_PREFIX + account);
+      }
+    } catch (_) {}
+  }
+
+  function isDirty(account) {
+    if (!account) return false;
+    try {
+      if (typeof root.localStorage !== 'undefined') {
+        return root.localStorage.getItem(DIRTY_KEY_PREFIX + account) === '1';
+      }
+    } catch (_) {}
+    return memoryDirtyMap[account] === '1';
+  }
 
   function getGasUrl() {
     const raw = String(MCS.CLOUD_API_URL || '').trim();
@@ -169,6 +203,36 @@
 
   async function pullCloudSave() {
     if (!isCloudSyncActive()) return;
+    const targetAccount = user.account;
+    const hasProgressFn = MCS.Storage && typeof MCS.Storage.hasUserProgress === 'function'
+      ? MCS.Storage.hasUserProgress
+      : () => false;
+
+    async function reconcileSave(remoteSave) {
+      const local = MCS.Storage.get();
+      const localHas = hasProgressFn(local);
+      if (remoteSave && typeof remoteSave === 'object') {
+        const remoteHas = hasProgressFn(remoteSave);
+        const remoteTs = Number(remoteSave.updatedAt) || 0;
+        const localTs = Number(local.updatedAt) || 0;
+        if ((!remoteHas && localHas) || (isDirty(targetAccount) && localTs > remoteTs)) {
+          local.updatedAt = Math.max(localTs, Date.now());
+          MCS.Storage.save({ skipCloud: true });
+          await pushSaveNow(local);
+        } else {
+          MCS.Storage.hydrateFromRemote(remoteSave);
+          clearDirty(targetAccount);
+          setSyncState('saved');
+        }
+      } else {
+        if (localHas && !local.updatedAt) {
+          local.updatedAt = Date.now();
+          MCS.Storage.save({ skipCloud: true });
+        }
+        await pushSaveNow(MCS.Storage.get());
+      }
+    }
+
     if (mode === 'gas') {
       const gasUrl = getGasUrl();
       if (!gasUrl) {
@@ -178,19 +242,15 @@
       try {
         const sep = gasUrl.includes('?') ? '&' : '?';
         const url = gasUrl + sep +
-          'action=load_save&account=' + encodeURIComponent(user.account) +
-          '&password=' + encodeURIComponent(DEFAULT_PASSWORD);
-        const res = await root.fetch(url, { cache: 'no-store' });
+          'action=load_save&account=' + encodeURIComponent(targetAccount) +
+          '&password=' + encodeURIComponent(DEFAULT_PASSWORD) +
+          '&_t=' + Date.now();
+        const res = await root.fetch(url, { cache: 'no-store', redirect: 'follow' });
         if (!res.ok) throw new Error('load_failed');
         const data = await res.json();
         if (!data || data.ok === false) throw new Error('load_failed');
-        if (data.save && typeof data.save === 'object') {
-          MCS.Storage.hydrateFromRemote(data.save);
-          setSyncState('saved');
-        } else {
-          // 新帳號尚無雲端存檔，保留本機既有進度（或預設檔）並上傳同步
-          await pushSaveNow(MCS.Storage.get());
-        }
+        if (!user || user.account !== targetAccount) return;
+        await reconcileSave(data.save);
       } catch (_) {
         setSyncState('error');
       }
@@ -211,13 +271,8 @@
       }
       if (!res.ok) throw new Error('load_failed');
       const data = await res.json();
-      if (data && data.save && typeof data.save === 'object') {
-        MCS.Storage.hydrateFromRemote(data.save);
-      } else {
-        // 新帳號尚無雲端存檔，初始化該帳號專屬存檔並立刻上傳
-        MCS.Storage.reset({ skipCloud: true });
-        await pushSaveNow(MCS.Storage.get());
-      }
+      if (!user || user.account !== targetAccount) return;
+      await reconcileSave(data && data.save);
     } catch (_) {
       setSyncState('error');
     }
@@ -225,6 +280,16 @@
 
   async function pushSaveNow(snapshot) {
     if (!isCloudSyncActive() || !snapshot) return;
+    const targetAccount = user.account;
+    const targetDisplayName = user.displayName;
+    markDirty(targetAccount);
+
+    if (inFlight) {
+      queuedSnapshot = JSON.parse(JSON.stringify(snapshot));
+      setSyncState('saving');
+      return inFlight;
+    }
+
     setSyncState('saving');
 
     if (mode === 'gas') {
@@ -235,28 +300,40 @@
       }
       const gasPayload = JSON.stringify({
         action: 'save_account',
-        account: user.account,
-        displayName: user.displayName,
+        account: targetAccount,
+        displayName: targetDisplayName,
         password: DEFAULT_PASSWORD,
         save: snapshot,
       });
+      // 注意：不可加 keepalive: true，否則 Google Apps Script 的 302 跨網域轉址會被瀏覽器擋下
       const gasReq = root.fetch(gasUrl, {
         method: 'POST',
+        redirect: 'follow',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: gasPayload,
-        keepalive: true,
       })
         .then(async (res) => {
           if (!res.ok) throw new Error('save_failed');
           const data = await res.json().catch(() => ({ ok: true }));
           if (data && data.ok === false) throw new Error('save_failed');
-          setSyncState('saved');
+          if (user && user.account === targetAccount) {
+            clearDirty(targetAccount);
+          }
+          return true;
         })
         .catch(() => {
           setSyncState('error');
+          return false;
         })
         .finally(() => {
           if (inFlight === gasReq) inFlight = null;
+          if (queuedSnapshot && isCloudSyncActive() && user && user.account === targetAccount) {
+            const nextSnap = queuedSnapshot;
+            queuedSnapshot = null;
+            pushSaveNow(nextSnap);
+          } else if (syncState === 'saving') {
+            setSyncState('saved');
+          }
         });
 
       inFlight = gasReq;
@@ -276,16 +353,27 @@
           authenticated = false;
           user = null;
           setSyncState('local');
-          return;
+          return false;
         }
         if (!res.ok) throw new Error('save_failed');
-        setSyncState('saved');
+        if (user && user.account === targetAccount) {
+          clearDirty(targetAccount);
+        }
+        return true;
       })
       .catch(() => {
         setSyncState('error');
+        return false;
       })
       .finally(() => {
         if (inFlight === req) inFlight = null;
+        if (queuedSnapshot && isCloudSyncActive() && user && user.account === targetAccount) {
+          const nextSnap = queuedSnapshot;
+          queuedSnapshot = null;
+          pushSaveNow(nextSnap);
+        } else if (syncState === 'saving') {
+          setSyncState('saved');
+        }
       });
 
     inFlight = req;
@@ -294,6 +382,7 @@
 
   function scheduleCloudSave(snapshot) {
     if (!isCloudSyncActive()) return;
+    if (user && user.account) markDirty(user.account);
     pendingSnapshot = JSON.parse(JSON.stringify(snapshot));
     setSyncState('saving');
     if (saveTimer) clearTimeout(saveTimer);
@@ -305,19 +394,64 @@
     }, 400);
   }
 
-  async function flushCloudSave() {
+  async function flushCloudSave(opts) {
     if (!isCloudSyncActive()) return;
+    const options = opts || {};
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
-    if (pendingSnapshot) {
-      const snap = pendingSnapshot;
-      pendingSnapshot = null;
-      await pushSaveNow(snap);
-    } else if (inFlight) {
-      await inFlight;
+    const snap = pendingSnapshot || queuedSnapshot;
+    if (options.beacon && mode === 'gas' && snap && typeof root.navigator !== 'undefined' && typeof root.navigator.sendBeacon === 'function') {
+      const gasUrl = getGasUrl();
+      if (gasUrl && typeof Blob !== 'undefined') {
+        const gasPayload = JSON.stringify({
+          action: 'save_account',
+          account: user.account,
+          displayName: user.displayName,
+          password: DEFAULT_PASSWORD,
+          save: snap,
+        });
+        pendingSnapshot = null;
+        queuedSnapshot = null;
+        try {
+          const sent = root.navigator.sendBeacon(
+            gasUrl,
+            new Blob([gasPayload], { type: 'text/plain;charset=utf-8' })
+          );
+          if (sent) return;
+        } catch (_) {}
+      }
     }
+    if (pendingSnapshot) {
+      const s = pendingSnapshot;
+      pendingSnapshot = null;
+      await pushSaveNow(s);
+    }
+    while (inFlight || queuedSnapshot) {
+      if (inFlight) {
+        await inFlight;
+      } else if (queuedSnapshot) {
+        const s = queuedSnapshot;
+        queuedSnapshot = null;
+        await pushSaveNow(s);
+      }
+    }
+  }
+
+  async function syncFromCloud(force) {
+    if (!isCloudSyncActive()) return false;
+    if (pendingSnapshot || queuedSnapshot || inFlight) {
+      await flushCloudSave();
+    }
+    const now = Date.now();
+    if (!force && now - lastPullAt < 4000) {
+      return syncState === 'saved';
+    }
+    lastPullAt = now;
+    await pullCloudSave();
+    notify();
+    return syncState === 'saved';
   }
 
   async function loginWithCredentials(rawAccount, rawPassword) {
@@ -416,11 +550,12 @@
       const gasUrl = getGasUrl();
       if (gasUrl && typeof root.fetch === 'function') {
         try {
+          // 不可加 keepalive: true，避免 GAS 302 跨網域轉址被瀏覽器擋下
           const res = await root.fetch(gasUrl, {
             method: 'POST',
+            redirect: 'follow',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify(Object.assign({ action: 'submit_score' }, entry)),
-            keepalive: true,
           });
           if (res.ok) {
             const data = await res.json();
@@ -454,8 +589,8 @@
       if (gasUrl && typeof root.fetch === 'function') {
         try {
           const sep = gasUrl.includes('?') ? '&' : '?';
-          const url = gasUrl + sep + 'action=leaderboard&period=' + encodeURIComponent(p);
-          const res = await root.fetch(url, { cache: 'no-store' });
+          const url = gasUrl + sep + 'action=leaderboard&period=' + encodeURIComponent(p) + '&_t=' + Date.now();
+          const res = await root.fetch(url, { cache: 'no-store', redirect: 'follow' });
           if (res.ok) {
             const data = await res.json();
             if (data && data.ok !== false) return Object.assign({}, data, { source: 'cloud' });
@@ -487,6 +622,7 @@
     isCloudSyncActive,
     scheduleCloudSave,
     flushCloudSave,
+    syncFromCloud,
     submitLeaderboard,
     fetchLeaderboard,
     loginWithCredentials,

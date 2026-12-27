@@ -39,6 +39,7 @@
       bestTime: 0,
       bestKills: 0,
       bestBossDamage: 0,
+      updatedAt: 0,
       settings: {
         bgm: true,
         sfx: true,
@@ -97,6 +98,7 @@
     merged.bestTime = Math.max(0, Number(merged.bestTime) || 0);
     merged.bestKills = Math.max(0, Math.floor(Number(merged.bestKills) || 0));
     merged.bestBossDamage = Math.max(0, Math.floor(Number(merged.bestBossDamage) || 0));
+    merged.updatedAt = Math.max(0, Math.floor(Number(raw.updatedAt) || 0));
 
     // 確保初始鳴蟲一定解鎖
     const unlockedSet = new Set(def.unlockedInsects);
@@ -175,9 +177,37 @@
     return state;
   }
 
+  function hasUserProgress(s) {
+    if (!s || typeof s !== 'object') return false;
+    const D = MCS.Data;
+    const defaultUnlockedCount = D.INSECTS.filter((i) => i.unlockedByDefault).length;
+    if ((Number(s.runsPlayed) || 0) > 0) return true;
+    if ((Number(s.clears) || 0) > 0) return true;
+    if ((Number(s.totalKills) || 0) > 0) return true;
+    if ((Number(s.gachaPulls) || 0) > 0) return true;
+    if ((Number(s.bestTime) || 0) > 0) return true;
+    if ((Number(s.bestKills) || 0) > 0) return true;
+    if ((Number(s.bestBossDamage) || 0) > 0) return true;
+    if ((Number(s.coins) || 0) !== 120) return true;
+    if (Array.isArray(s.unlockedInsects) && s.unlockedInsects.length > defaultUnlockedCount) return true;
+    if (Array.isArray(s.listenedInsects) && s.listenedInsects.length > 0) return true;
+    if (Array.isArray(s.discoveredEvolutions) && s.discoveredEvolutions.length > 0) return true;
+    if (Array.isArray(s.answeredQuizzes) && s.answeredQuizzes.length > 0) return true;
+    if (Array.isArray(s.claimedAchievements) && s.claimedAchievements.length > 0) return true;
+    if (s.metaUpgrades && typeof s.metaUpgrades === 'object') {
+      for (const k of Object.keys(s.metaUpgrades)) {
+        if ((Number(s.metaUpgrades[k]) || 0) > 0) return true;
+      }
+    }
+    return false;
+  }
+
   function save(opts) {
     const options = opts || {};
     if (!state) state = createDefaultState();
+    if (!options.skipCloud) {
+      state.updatedAt = Date.now();
+    }
     safeWrite(JSON.stringify(state));
     if (!options.skipCloud && MCS.Auth && typeof MCS.Auth.isCloudSyncActive === 'function' && MCS.Auth.isCloudSyncActive()) {
       MCS.Auth.scheduleCloudSave(state);
@@ -581,6 +611,7 @@
     setAccountKey,
     getAccountKey: () => currentAccountKey,
     hydrateFromRemote,
+    hasUserProgress,
     getMetaBonuses,
     selectInsect,
     selectMode,

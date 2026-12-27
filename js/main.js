@@ -32,11 +32,22 @@
         ui.refreshMenu();
       });
       root.addEventListener('pagehide', () => {
-        MCS.Auth.flushCloudSave();
+        MCS.Auth.flushCloudSave({ beacon: true });
       });
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') {
-          MCS.Auth.flushCloudSave();
+          MCS.Auth.flushCloudSave({ beacon: true });
+        } else if (document.visibilityState === 'visible') {
+          const st = engine.getState();
+          if (MCS.Auth.isCloudSyncActive() && (!st || st.ended)) {
+            MCS.Auth.syncFromCloud(false).then(() => ui.refreshMenu());
+          }
+        }
+      });
+      root.addEventListener('focus', () => {
+        const st = engine.getState();
+        if (MCS.Auth.isCloudSyncActive() && (!st || st.ended)) {
+          MCS.Auth.syncFromCloud(false).then(() => ui.refreshMenu());
         }
       });
     }

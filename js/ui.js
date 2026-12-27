@@ -79,6 +79,7 @@
       const barLabel = $('account-label');
       const syncEl = $('sync-status');
       const loginBtn = $('btn-open-login');
+      const syncBtn = $('btn-sync-now');
       const logoutBtn = $('btn-logout');
       if (!barLabel || !syncEl || !loginBtn || !logoutBtn || !MCS.Auth) return;
 
@@ -88,10 +89,18 @@
         barLabel.textContent = '🎓 ' + displayName + '（' + status.user.account + '）';
         loginBtn.classList.add('hidden');
         logoutBtn.classList.remove('hidden');
+        if (syncBtn) {
+          if (status.mode === 'gas' || status.mode === 'server') {
+            syncBtn.classList.remove('hidden');
+          } else {
+            syncBtn.classList.add('hidden');
+          }
+        }
       } else {
         barLabel.textContent = '👤 訪客模式';
         loginBtn.classList.remove('hidden');
         logoutBtn.classList.add('hidden');
+        if (syncBtn) syncBtn.classList.add('hidden');
       }
 
       if (status.syncState === 'saving') {
@@ -1017,6 +1026,19 @@
           $('scr-login').classList.add('hidden');
           refreshMenu();
           showToast('歡迎 ' + res.user.displayName + '！已載入專屬存檔');
+        });
+      }
+      if ($('btn-sync-now')) {
+        $('btn-sync-now').addEventListener('click', async () => {
+          MCS.Audio.unlock();
+          MCS.Audio.playClick();
+          if (!MCS.Auth || !MCS.Auth.syncFromCloud) return;
+          const btn = $('btn-sync-now');
+          btn.disabled = true;
+          const ok = await MCS.Auth.syncFromCloud(true);
+          btn.disabled = false;
+          refreshMenu();
+          showToast(ok ? '☁️ 已同步最新雲端存檔' : '⚠️ 雲端同步失敗，請稍後再試');
         });
       }
       if ($('btn-logout')) {
