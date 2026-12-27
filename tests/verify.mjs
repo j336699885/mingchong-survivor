@@ -748,6 +748,219 @@ await testAsync('雙裝置同帳號即時同步、序列化寫入佇列與避免
   assert.equal(cloudSaves.get('50102').coins, 520, '既有本機進度應主動補上傳至雲端');
 });
 
+test('地獄衝榜難度：開局高壓、滿強化＋全傳說裝遠超無強化角色', () => {
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/engine.js']);
+  const D = sb.MCS.Data;
+  const S = sb.MCS.Storage;
+  const hell = D.MODE_MAP.hell;
+  assert.ok(hell && hell.hellMode, '應包含 hell 地獄衝榜模式');
+  assert.ok(hell.hpMult >= 3 && hell.dmgMult >= 2.5 && hell.speedMult > 1.2 && hell.coinMult >= 2);
+
+  // 無強化角色
+  S.reset();
+  const engRaw = sb.MCS.Engine.createEngine({});
+  engRaw.startRun('cicada', 'hell');
+  const stRaw = engRaw.getState();
+
+  // 滿強化角色 + 7 部位 +10 UR 專屬裝備
+  S.reset();
+  const save = S.get();
+  for (const u of D.META_UPGRADES) {
+    save.metaUpgrades[u.id] = u.maxLevel;
+  }
+  save.equipmentInventory = D.EQUIP_SLOTS.map((sl, i) => ({
+    uid: 'eq_test_' + (i + 1),
+    insectId: 'cicada',
+    slot: sl.id,
+    rarity: 'UR',
+    level: 10,
+    obtainedAt: 1000 + i,
+  }));
+  save.equippedGear = {
+    cicada: Object.fromEntries(D.EQUIP_SLOTS.map((sl, i) => [sl.id, 'eq_test_' + (i + 1)])),
+  };
+  S.save();
+
+  const maxedEvents = [];
+  const engMax = sb.MCS.Engine.createEngine({
+    onLevelUp: (choices) => engMax.applyChoice(choices.find((c) => c.type === 'evolve') || choices[0]),
+    onChest: () => engMax.resume(),
+    onBossWarn: (title) => maxedEvents.push(title),
+  });
+  engMax.startRun('cicada', 'hell');
+  const stMax = engMax.getState();
+
+  assert.ok(stMax.player.maxHp > stRaw.player.maxHp * 2.5, `滿裝 HP 應遠高於無強化 (${stMax.player.maxHp} vs ${stRaw.player.maxHp})`);
+  assert.ok(stMax.stats.might > stRaw.stats.might * 2, '滿裝傷害倍率應大幅高於無強化');
+  assert.ok(stMax.stats.armor > stRaw.stats.armor + 10, '滿裝減傷應遠高於無強化');
+  assert.ok(stMax.stats.regen > stRaw.stats.regen + 2, '滿裝回血應遠高於無強化');
+
+  // 跑 120 秒地獄衝榜模擬（搭配繞圈走位），滿裝角色應存活且觸發地獄突襲事件
+  const dt = 0.05;
+  for (let i = 0; i < Math.ceil(120 / dt); i++) {
+    const ph = i % 160;
+    engMax.setKey('KeyD', ph < 40);
+    engMax.setKey('KeyS', ph >= 40 && ph < 80);
+    engMax.setKey('KeyA', ph >= 80 && ph < 120);
+    engMax.setKey('KeyW', ph >= 120);
+    engMax.step(dt);
+    if (stMax.ended) break;
+  }
+  assert.equal(stMax.ended, false, '滿強化＋全 +10 UR 專屬裝備角色應能挺過地獄衝榜前兩分鐘');
+  assert.ok(stMax.elapsed >= 119.5, `應推進至 120 秒，目前 ${stMax.elapsed}`);
+  assert.ok(maxedEvents.some((t) => t.includes('地獄突襲')), '應觸發地獄突襲事件');
+});
+
+test('7 部位專屬冠名裝備、5 稀有度、+10 10倍數強化與收藏庫排序', () => {
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js']);
+  const D = sb.MCS.Data;
+  const S = sb.MCS.Storage;
+  S.reset();
+
+  assert.equal(D.EQUIP_SLOTS.length, 7, '應有 7 個裝備部位');
+  assert.equal(D.EQUIP_RARITIES.length, 5, '應有 5 個稀有度級別');
+
+  // 強化費用為 10 的倍數（10, 20, ..., 100），+10 後為 0
+  const expectedCosts = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+  for (let lv = 0; lv < 10; lv++) {
+    assert.equal(D.getEquipEnhanceCost(lv), expectedCosts[lv], `+${lv}→+${lv + 1} 費用應為 ${expectedCosts[lv]}`);
+  }
+  assert.equal(D.getEquipEnhanceCost(10), 0);
+
+  // 稀有度越高基礎數值越高，且 +10 為 +0 的 2.5 倍
+  for (const sl of D.EQUIP_SLOTS) {
+    let prevMight = -1;
+    let prevScore = -1;
+    for (const r of D.EQUIP_RARITIES) {
+      const it0 = { insectId: 'cicada', slot: sl.id, rarity: r.id, level: 0 };
+      const it10 = { insectId: 'cicada', slot: sl.id, rarity: r.id, level: 10 };
+      const st0 = D.getEquipStats(it0);
+      const st10 = D.getEquipStats(it10);
+      const firstKey = Object.keys(sl.baseStats)[0];
+      const mag0 = Math.abs(st0[firstKey]);
+      const mag10 = Math.abs(st10[firstKey]);
+      assert.ok(mag0 > prevMight, `${sl.id} 的 ${r.id} 應高於前一稀有度`);
+      assert.ok(mag10 > mag0 * 2.1, `${sl.id} 的 +10 應大幅高於 +0`);
+      assert.ok(D.getEquipPowerScore(it0) > prevScore);
+      prevMight = mag0;
+      prevScore = D.getEquipPowerScore(it0);
+    }
+  }
+
+  // 扭蛋五連抽：冠名、保底 SR+、存檔保留
+  S.get().coins = 2000;
+  const pullRes = S.rollEquipGacha(5, () => 0.0); // 全滾最小權重測試保底觸發
+  assert.equal(pullRes.ok, true);
+  assert.equal(pullRes.results.length, 5);
+  assert.ok(pullRes.results.some((r) => D.EQUIP_RARITY_MAP[r.rarity].rank >= 3), '5 連抽保底至少 1 件 SR 以上');
+  assert.ok(pullRes.results[0].label.includes('・'), '裝備必須冠名角色名稱');
+  assert.equal(S.get().equipmentInventory.length, 5);
+
+  // 測試角色專屬不共用、+0→+10 總耗費 550 金音幣、滿級拒絕、已裝備拒絕分解
+  S.get().equipmentInventory = [
+    { uid: 'eq_1', insectId: 'cicada', slot: 'weapon', rarity: 'UR', level: 0, obtainedAt: 100 },
+    { uid: 'eq_2', insectId: 'cricket', slot: 'chest', rarity: 'N', level: 0, obtainedAt: 300 },
+    { uid: 'eq_3', insectId: 'cicada', slot: 'legs', rarity: 'SR', level: 3, obtainedAt: 200 },
+  ];
+  S.get().equippedGear = {};
+  S.get().coins = 1000;
+  S.save();
+
+  assert.equal(S.equipItem('eq_1').ok, true);
+  assert.equal(S.getCharacterGearBonuses('cicada').equippedCount, 1);
+  assert.equal(S.getCharacterGearBonuses('cricket').equippedCount, 0, '其他角色不可共用裝備');
+  assert.ok(S.getCharacterGearBonuses('cicada').might > 0);
+  assert.equal(S.getCharacterGearBonuses('cricket').might, 0);
+
+  // 已裝備不可分解
+  assert.equal(S.dismantleEquip('eq_1').ok, false);
+  assert.equal(S.dismantleEquip('eq_1').reason, 'equipped');
+
+  // 強化 eq_1 從 +0 到 +10（總花費 10+20+...+100 = 550）
+  for (let i = 0; i < 10; i++) {
+    const r = S.enhanceEquip('eq_1');
+    assert.equal(r.ok, true);
+    assert.equal(r.level, i + 1);
+    assert.equal(r.cost, (i + 1) * 10);
+  }
+  assert.equal(S.get().coins, 450);
+  assert.equal(S.enhanceEquip('eq_1').ok, false);
+  assert.equal(S.enhanceEquip('eq_1').reason, 'max_level');
+
+  // 排序驗證
+  assert.deepEqual(S.getSortedEquipment({ sortBy: 'obtained_desc' }).map((x) => x.uid), ['eq_2', 'eq_3', 'eq_1']);
+  assert.deepEqual(S.getSortedEquipment({ sortBy: 'obtained_asc' }).map((x) => x.uid), ['eq_1', 'eq_3', 'eq_2']);
+  assert.deepEqual(S.getSortedEquipment({ sortBy: 'rarity_desc' }).map((x) => x.uid), ['eq_1', 'eq_3', 'eq_2']);
+  assert.deepEqual(S.getSortedEquipment({ sortBy: 'rarity_asc' }).map((x) => x.uid), ['eq_2', 'eq_3', 'eq_1']);
+  assert.deepEqual(S.getSortedEquipment({ sortBy: 'character' }).map((x) => x.uid), ['eq_1', 'eq_3', 'eq_2']);
+  assert.deepEqual(S.getSortedEquipment({ sortBy: 'level_desc' }).map((x) => x.uid), ['eq_1', 'eq_3', 'eq_2']);
+  assert.deepEqual(S.getSortedEquipment({ sortBy: 'slot' }).map((x) => x.uid), ['eq_1', 'eq_3', 'eq_2']);
+
+  // 分解未裝備物品返還金音幣
+  const coinsBeforeDis = S.get().coins;
+  const disRes = S.dismantleEquip('eq_2');
+  assert.equal(disRes.ok, true);
+  assert.equal(S.get().coins, coinsBeforeDis + disRes.refund);
+  assert.equal(S.get().equipmentInventory.length, 2);
+
+  // 重載存檔驗證裝備與強化皆保留
+  S.load();
+  const persisted = S.get().equipmentInventory.find((x) => x.uid === 'eq_1');
+  assert.ok(persisted && persisted.level === 10);
+});
+
+test('BOSS 所在方向提示（畫面外邊緣夾取、距離、方向角與渲染無例外）', () => {
+  const mockCtx = {
+    save() {}, restore() {}, translate() {}, scale() {}, rotate() {},
+    setTransform() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {},
+    arc() {}, ellipse() {}, rect() {}, fill() {}, stroke() {}, fillRect() {},
+    strokeRect() {}, clearRect() {}, fillText() {}, strokeText() {},
+    quadraticCurveTo() {}, arcTo() {},
+    createRadialGradient() { return { addColorStop() {} }; },
+    globalAlpha: 1, fillStyle: '', strokeStyle: '', lineWidth: 1,
+    lineCap: 'round', lineJoin: 'round', font: '', textAlign: 'center', textBaseline: 'middle',
+  };
+  const mockCanvas = { width: 960, height: 600, style: {}, getContext: () => mockCtx, addEventListener() {} };
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/sprites.js', 'js/engine.js']);
+  sb.innerWidth = 960;
+  sb.innerHeight = 600;
+  sb.devicePixelRatio = 1;
+
+  const engine = sb.MCS.Engine.createEngine({ canvas: mockCanvas });
+  engine.resize();
+  engine.startRun('cicada', 'normal');
+
+  const b1 = engine.spawnEnemy('hornet_boss', false, { x: 1200, y: 0 });
+  const b2 = engine.spawnEnemy('eternal_boss', false, { x: 0, y: -1000 });
+
+  const inds = engine.getBossIndicators();
+  assert.equal(inds.length, 2, '應回傳 2 個存活 BOSS 的方向提示');
+
+  const ind1 = inds.find((x) => x.uid === b1.uid);
+  const ind2 = inds.find((x) => x.uid === b2.uid);
+  assert.equal(ind1.offscreen, true);
+  assert.equal(ind1.unbeatable, false);
+  assert.ok(Math.abs(ind1.angle - 0) < 0.01, '右側 BOSS 方向角應約為 0');
+  assert.equal(ind1.distMeters, 120);
+  assert.ok(ind1.x >= 46 && ind1.x <= 914 && ind1.y >= 118 && ind1.y <= 524, '邊緣提示座標必須位於安全框內');
+
+  assert.equal(ind2.offscreen, true);
+  assert.equal(ind2.unbeatable, true);
+  assert.ok(Math.abs(ind2.angle - (-Math.PI / 2)) < 0.01, '上方 BOSS 方向角應約為 -π/2');
+  assert.equal(ind2.distMeters, 100);
+  assert.ok(ind2.x >= 46 && ind2.x <= 914 && ind2.y >= 118 && ind2.y <= 524, '邊緣提示座標必須位於安全框內');
+
+  // 渲染畫面外箭頭無例外
+  engine.render();
+
+  // 移進畫面內後 offscreen 應為 false
+  b1.x = 120;
+  b1.y = 40;
+  const ind1In = engine.getBossIndicators().find((x) => x.uid === b1.uid);
+  assert.equal(ind1In.offscreen, false);
+  engine.render();
+});
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n結果：${results.length - failed.length}/${results.length} 通過`);
 if (failed.length > 0) process.exit(1);

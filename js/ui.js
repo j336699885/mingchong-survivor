@@ -31,6 +31,12 @@
     let quizFeedback = null;
     let bellTempC = 25;
     let recipesReturnToPause = false;
+    let gachaPool = 'insect'; // 'insect' | 'equip'
+    let vaultCharId = null;
+    let vaultSort = 'obtained_desc';
+    let vaultFilterInsect = 'all';
+    let vaultFilterSlot = 'all';
+    let vaultFilterRarity = 'all';
     let lbPeriod = 'today';
     let lbReqId = 0;
     let waveBuf = new Uint8Array(128);
@@ -50,7 +56,7 @@
     function hideAllModals() {
       const ids = [
         'scr-levelup', 'scr-chest', 'scr-bugdex', 'scr-upgrades',
-        'scr-gacha', 'scr-achievements', 'scr-pause', 'scr-result', 'scr-login', 'scr-recipes', 'scr-leaderboard',
+        'scr-gacha', 'scr-vault', 'scr-achievements', 'scr-pause', 'scr-result', 'scr-login', 'scr-recipes', 'scr-leaderboard',
       ];
       for (const id of ids) {
         const el = $(id);
@@ -141,6 +147,14 @@
         const discCount = Array.isArray(st.discoveredEvolutions) ? st.discoveredEvolutions.length : 0;
         $('menu-recipe-count').textContent = discCount + '/' + D.WEAPONS.length;
       }
+      if ($('menu-vault-count')) {
+        const invCount = Array.isArray(st.equipmentInventory) ? st.equipmentInventory.length : 0;
+        $('menu-vault-count').textContent = invCount;
+      }
+      if ($('menu-partner-gear-count') && MCS.Storage.getCharacterGearBonuses) {
+        const gb = MCS.Storage.getCharacterGearBonuses(ins.id);
+        $('menu-partner-gear-count').textContent = gb.equippedCount + '/7';
+      }
       $('menu-best-time').textContent = formatTime(st.bestTime);
       $('menu-best-kills').textContent = st.bestKills;
       $('menu-clears').textContent = st.clears;
@@ -175,6 +189,7 @@
       modeRow.innerHTML = D.GAME_MODES.map(
         (m) =>
           '<button type="button" class="mode-pill ' +
+          (m.hellMode ? 'is-hell ' : '') +
           (st.selectedMode === m.id ? 'active' : '') +
           '" data-mode="' + m.id + '"><b>' + escapeHtml(m.name) + '</b><small>' + escapeHtml(m.desc) + '</small></button>'
       ).join('');
@@ -695,8 +710,9 @@
       });
     }
 
-    // 夏夜扭蛋屋
-    function openGacha() {
+    // 夏夜扭蛋屋（雙卡池：鳴蟲夥伴 / 專屬武具＆護甲）
+    function openGacha(pool) {
+      if (pool === 'insect' || pool === 'equip') gachaPool = pool;
       renderGacha();
       $('scr-gacha').classList.remove('hidden');
     }
@@ -705,17 +721,63 @@
       const D = MCS.Data;
       const st = MCS.Storage.get();
       $('gacha-coins').textContent = st.coins;
+
+      const tabsEl = $('gacha-tabs');
+      if (tabsEl) {
+        tabsEl.querySelectorAll('button[data-pool]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.pool === gachaPool);
+        });
+      }
+
+      const resBox = $('gacha-results');
+
+      if (gachaPool === 'equip') {
+        const remain = Math.max(1, D.EQUIP_GACHA_PITY_THRESHOLD - (st.equipGachaPity || 0));
+        const invLen = Array.isArray(st.equipmentInventory) ? st.equipmentInventory.length : 0;
+        $('gacha-pity').textContent =
+          '距離保底必出 SR 以上專屬裝備還差 ' + remain + ' 抽｜稀有度 N / R / SR / SSR / UR｜收藏庫 ' + invLen + ' / ' + D.EQUIP_MAX_INVENTORY;
+        $('btn-gacha-1').textContent = '單抽（' + D.EQUIP_GACHA_SINGLE_COST + ' ♪）';
+        $('btn-gacha-5').textContent = '五連抽特惠（' + D.EQUIP_GACHA_MULTI_COST + ' ♪）';
+        $('btn-gacha-1').disabled = st.coins < D.EQUIP_GACHA_SINGLE_COST || invLen + 1 > D.EQUIP_MAX_INVENTORY;
+        $('btn-gacha-5').disabled = st.coins < D.EQUIP_GACHA_MULTI_COST || invLen + 5 > D.EQUIP_MAX_INVENTORY;
+
+        if (lastResults && lastResults.length > 0 && lastResults[0].type === 'equip') {
+          resBox.innerHTML = lastResults
+            .map((r) => {
+              const item = r.item;
+              const slotDef = D.EQUIP_SLOT_MAP[item.slot];
+              const rarDef = D.EQUIP_RARITY_MAP[item.rarity];
+              const ins = D.INSECT_MAP[item.insectId];
+              const statText = D.formatEquipStatsText(D.getEquipStats(item));
+              return (
+                '<div class="gacha-drop rarity-border-' + item.rarity + '">' +
+                '<span class="dex-rarity rarity-badge rarity-' + item.rarity + '">' + item.rarity + ' ' + escapeHtml(rarDef ? rarDef.name : '') + '</span>' +
+                '<div class="gacha-equip-icon">' + (slotDef ? slotDef.emoji : '⚔️') + '</div>' +
+                '<b>' + escapeHtml(r.label) + '</b>' +
+                '<small>' + escapeHtml(slotDef ? slotDef.name : '') + '・專屬：' + escapeHtml(ins ? ins.name : '') + '</small>' +
+                '<small style="color:var(--teal-dark);font-weight:700">' + escapeHtml(statText) + '</small>' +
+                '</div>'
+              );
+            })
+            .join('');
+        } else {
+          resBox.innerHTML = '<p class="muted">可抽出 <b>武具、手部、腿部、頭部、胸部、腹部護甲、飾品</b> 共 7 個部位專屬冠名裝備（每隻角色不共用），分為 N／R／SR／SSR／UR 五個稀有度，抽到後可前往「裝備收藏庫」強化至 +10！</p>';
+        }
+        return;
+      }
+
       const remain = Math.max(1, D.GACHA_PITY_THRESHOLD - st.gachaPity);
       const lockedCount = D.INSECTS.length - st.unlockedInsects.length;
       $('gacha-pity').textContent = lockedCount > 0
         ? '距離保底必出未解鎖鳴蟲或蟀王還差 ' + remain + ' 抽（剩餘 ' + lockedCount + ' 位可解鎖）'
         : '恭喜！全部 ' + D.INSECTS.length + ' 位夥伴皆已解鎖！現在可抽出強化秘笈與高額金音幣。';
 
+      $('btn-gacha-1').textContent = '單抽（' + D.GACHA_SINGLE_COST + ' ♪）';
+      $('btn-gacha-5').textContent = '五連抽特惠（' + D.GACHA_MULTI_COST + ' ♪）';
       $('btn-gacha-1').disabled = st.coins < D.GACHA_SINGLE_COST;
       $('btn-gacha-5').disabled = st.coins < D.GACHA_MULTI_COST;
 
-      const resBox = $('gacha-results');
-      if (lastResults && lastResults.length > 0) {
+      if (lastResults && lastResults.length > 0 && lastResults[0].type !== 'equip') {
         resBox.innerHTML = lastResults
           .map(
             (r) =>
@@ -737,6 +799,207 @@
       } else {
         resBox.innerHTML = '<p class="muted">除了基本 5 位夥伴外，其餘 23 位鳴蟲與江湖蟀王皆需透過夏夜扭蛋屋抽取獲得（每 5 抽保底必出 1 位新夥伴）！</p>';
       }
+    }
+
+    // 裝備收藏庫
+    function formatEquipDate(ts) {
+      const d = new Date(Number(ts) || Date.now());
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mi = String(d.getMinutes()).padStart(2, '0');
+      return mm + '/' + dd + ' ' + hh + ':' + mi;
+    }
+
+    function openVault(charId) {
+      const st = MCS.Storage.get();
+      vaultCharId = charId || st.selectedInsect;
+      renderVault();
+      $('scr-vault').classList.remove('hidden');
+    }
+
+    function renderVault() {
+      const D = MCS.Data;
+      const st = MCS.Storage.get();
+      if (!vaultCharId || !D.INSECT_MAP[vaultCharId]) vaultCharId = st.selectedInsect;
+      $('vault-coins').textContent = st.coins;
+
+      // 填充配裝角色下拉
+      const charSel = $('vault-char-select');
+      if (charSel) {
+        charSel.innerHTML = D.INSECTS.map((ins) => {
+          const owned = st.unlockedInsects.includes(ins.id);
+          return '<option value="' + ins.id + '"' + (ins.id === vaultCharId ? ' selected' : '') + '>' +
+            escapeHtml(ins.name + '・' + ins.species + (owned ? '' : '（未解鎖）')) + '</option>';
+        }).join('');
+      }
+      const autoBtn = $('vault-auto-equip');
+      if (autoBtn) {
+        autoBtn.disabled = !st.unlockedInsects.includes(vaultCharId);
+      }
+
+      // 填充篩選角色與部位下拉
+      const insFilterSel = $('vault-filter-insect');
+      if (insFilterSel) {
+        const opts = ['<option value="all">全部角色</option>', '<option value="selected">僅看目前配裝角色</option>'];
+        for (const ins of D.INSECTS) {
+          opts.push('<option value="' + ins.id + '">' + escapeHtml(ins.name) + '</option>');
+        }
+        insFilterSel.innerHTML = opts.join('');
+        insFilterSel.value = vaultFilterInsect;
+      }
+      const slotFilterSel = $('vault-filter-slot');
+      if (slotFilterSel && slotFilterSel.options.length === 0) {
+        slotFilterSel.innerHTML = ['<option value="all">全部部位</option>']
+          .concat(D.EQUIP_SLOTS.map((sl) => '<option value="' + sl.id + '">' + sl.emoji + ' ' + escapeHtml(sl.name) + '</option>'))
+          .join('');
+      }
+      if (slotFilterSel) slotFilterSel.value = vaultFilterSlot;
+      if ($('vault-sort')) $('vault-sort').value = vaultSort;
+      if ($('vault-filter-rarity')) $('vault-filter-rarity').value = vaultFilterRarity;
+
+      // 顯示該角色 7 部位目前穿戴
+      const slotsEl = $('vault-slots');
+      if (slotsEl) {
+        slotsEl.innerHTML = D.EQUIP_SLOTS.map((sl) => {
+          const eq = MCS.Storage.getEquippedItem(vaultCharId, sl.id);
+          if (eq) {
+            const rarDef = D.EQUIP_RARITY_MAP[eq.rarity];
+            return (
+              '<div class="vault-slot filled">' +
+              '<span class="rarity-badge rarity-' + eq.rarity + '" style="font-size:0.62rem;padding:1px 5px">' + eq.rarity + ' +' + eq.level + '</span>' +
+              '<span class="vault-slot-icon">' + sl.emoji + '</span>' +
+              '<b>' + escapeHtml(sl.name) + '</b>' +
+              '<small>' + escapeHtml(rarDef ? rarDef.name : '') + '</small>' +
+              '</div>'
+            );
+          }
+          return (
+            '<div class="vault-slot">' +
+            '<span class="vault-slot-icon" style="opacity:0.45">' + sl.emoji + '</span>' +
+            '<b>' + escapeHtml(sl.name) + '</b>' +
+            '<small class="muted">未穿戴</small>' +
+            '</div>'
+          );
+        }).join('');
+      }
+
+      const bonuses = MCS.Storage.getCharacterGearBonuses(vaultCharId);
+      const summaryEl = $('vault-char-summary');
+      if (summaryEl) {
+        summaryEl.textContent = bonuses.equippedCount > 0
+          ? '目前裝備加成（' + bonuses.equippedCount + '/7 件）：' + D.formatEquipStatsText(bonuses)
+          : '目前裝備加成：尚未穿戴裝備（請先於扭蛋屋抽取「專屬武具＆護甲池」）';
+      }
+
+      const filterInsId = vaultFilterInsect === 'selected' ? vaultCharId : vaultFilterInsect;
+      const items = MCS.Storage.getSortedEquipment({
+        sortBy: vaultSort,
+        insectId: filterInsId,
+        slot: vaultFilterSlot,
+        rarity: vaultFilterRarity,
+      });
+      $('vault-count-label').textContent = '顯示 ' + items.length + ' / 共 ' + st.equipmentInventory.length + ' 件（上限 ' + D.EQUIP_MAX_INVENTORY + '）';
+
+      const grid = $('vault-grid');
+      if (items.length === 0) {
+        grid.innerHTML = '<p class="muted" style="grid-column:1/-1;text-align:center;margin:20px 0">找不到符合條件的裝備，快去「夏夜扭蛋屋 → 專屬武具＆護甲池」抽取吧！</p>';
+        return;
+      }
+
+      grid.innerHTML = items.map((item) => {
+        const rarDef = D.EQUIP_RARITY_MAP[item.rarity];
+        const slotDef = D.EQUIP_SLOT_MAP[item.slot];
+        const ins = D.INSECT_MAP[item.insectId];
+        const equipped = MCS.Storage.isItemEquipped(item.uid);
+        const ownerUnlocked = st.unlockedInsects.includes(item.insectId);
+        const isMax = item.level >= D.EQUIP_MAX_LEVEL;
+        const enhCost = D.getEquipEnhanceCost(item.level);
+        const refund = D.getEquipDismantleValue(item);
+        const statText = D.formatEquipStatsText(D.getEquipStats(item));
+        const equipBtnHtml = equipped
+          ? '<button type="button" class="btn small secondary" data-unequip-uid="' + item.uid + '">卸下</button>'
+          : '<button type="button" class="btn small primary" data-equip-uid="' + item.uid + '"' +
+            (ownerUnlocked ? '' : ' disabled title="需先解鎖此角色"') + '>' +
+            (ownerUnlocked ? '裝備' : '角色未解鎖') + '</button>';
+        const enhBtnHtml = isMax
+          ? '<button type="button" class="btn small secondary" disabled>已滿 +10</button>'
+          : '<button type="button" class="btn small gold" data-enh-uid="' + item.uid + '"' +
+            (st.coins < enhCost ? ' disabled' : '') + '>強化 +' + (item.level + 1) + '（' + enhCost + '♪）</button>';
+        const disBtnHtml = '<button type="button" class="btn small secondary" data-dis-uid="' + item.uid + '"' +
+          (equipped ? ' disabled title="請先卸下再分解"' : '') + '>分解 +' + refund + '♪</button>';
+
+        return (
+          '<div class="vault-card rarity-border-' + item.rarity + (equipped ? ' is-equipped' : '') + '">' +
+          '<div class="vault-card-top">' +
+          '<span class="rarity-badge rarity-' + item.rarity + '">' + item.rarity + ' ' + escapeHtml(rarDef ? rarDef.name : '') + '</span>' +
+          '<b>' + (equipped ? '✓ 裝備中・' : '') + '+' + item.level + '</b>' +
+          '</div>' +
+          '<div class="vault-card-title"><span>' + (slotDef ? slotDef.emoji : '⚔️') + '</span><b>' + escapeHtml(D.getEquipDisplayName(item)) + '</b></div>' +
+          '<div class="vault-card-meta"><span>' + escapeHtml(slotDef ? slotDef.name : '') + '・專屬：' + escapeHtml(ins ? ins.name : '') + '</span><span>' + formatEquipDate(item.obtainedAt) + '</span></div>' +
+          '<div class="vault-card-stats">' + escapeHtml(statText) + '</div>' +
+          '<div class="vault-card-actions">' + equipBtnHtml + enhBtnHtml + disBtnHtml + '</div>' +
+          '</div>'
+        );
+      }).join('');
+
+      grid.querySelectorAll('button[data-equip-uid]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          MCS.Audio.unlock();
+          const res = MCS.Storage.equipItem(btn.dataset.equipUid);
+          if (res.ok) {
+            vaultCharId = res.item.insectId;
+            MCS.Audio.playClick();
+            showToast('已穿戴「' + D.getEquipDisplayName(res.item) + '」');
+            renderVault();
+            refreshMenu();
+          } else {
+            showToast('此角色尚未解鎖，無法穿戴');
+          }
+        });
+      });
+
+      grid.querySelectorAll('button[data-unequip-uid]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          MCS.Audio.unlock();
+          const item = MCS.Storage.get().equipmentInventory.find((x) => x.uid === btn.dataset.unequipUid);
+          if (item) {
+            MCS.Storage.unequipSlot(item.insectId, item.slot);
+            MCS.Audio.playClick();
+            showToast('已卸下裝備');
+            renderVault();
+            refreshMenu();
+          }
+        });
+      });
+
+      grid.querySelectorAll('button[data-enh-uid]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          MCS.Audio.unlock();
+          const res = MCS.Storage.enhanceEquip(btn.dataset.enhUid);
+          if (res.ok) {
+            MCS.Audio.playLevelUp();
+            showToast('強化成功！' + D.getEquipDisplayName(res.item) + ' +' + res.level);
+            renderVault();
+            refreshMenu();
+          } else if (res.reason === 'not_enough_coins') {
+            showToast('金音幣不足（需要 ' + res.cost + ' ♪）');
+          }
+        });
+      });
+
+      grid.querySelectorAll('button[data-dis-uid]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          MCS.Audio.unlock();
+          const res = MCS.Storage.dismantleEquip(btn.dataset.disUid);
+          if (res.ok) {
+            MCS.Audio.playChest();
+            showToast('已分解裝備，獲得 +' + res.refund + ' 金音幣');
+            renderVault();
+            refreshMenu();
+          }
+        });
+      });
     }
 
     // 成就清單
@@ -1073,7 +1336,78 @@
       $('btn-open-bugdex').addEventListener('click', () => { MCS.Audio.unlock(); MCS.Audio.playClick(); openBugdex(); });
       $('btn-partner-change').addEventListener('click', () => { MCS.Audio.unlock(); MCS.Audio.playClick(); openBugdex(); });
       $('btn-open-upgrades').addEventListener('click', () => { MCS.Audio.unlock(); MCS.Audio.playClick(); openUpgrades(); });
-      $('btn-open-gacha').addEventListener('click', () => { MCS.Audio.unlock(); MCS.Audio.playClick(); openGacha(); });
+      $('btn-open-gacha').addEventListener('click', () => { MCS.Audio.unlock(); MCS.Audio.playClick(); openGacha('insect'); });
+      if ($('btn-open-vault')) {
+        $('btn-open-vault').addEventListener('click', () => { MCS.Audio.unlock(); MCS.Audio.playClick(); openVault(); });
+      }
+      if ($('btn-partner-vault')) {
+        $('btn-partner-vault').addEventListener('click', () => {
+          MCS.Audio.unlock();
+          MCS.Audio.playClick();
+          openVault(MCS.Storage.get().selectedInsect);
+        });
+      }
+      if ($('btn-gacha-to-vault')) {
+        $('btn-gacha-to-vault').addEventListener('click', () => {
+          MCS.Audio.unlock();
+          MCS.Audio.playClick();
+          $('scr-gacha').classList.add('hidden');
+          openVault();
+        });
+      }
+      const gachaTabs = $('gacha-tabs');
+      if (gachaTabs) {
+        gachaTabs.querySelectorAll('button[data-pool]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            MCS.Audio.unlock();
+            MCS.Audio.playClick();
+            gachaPool = btn.dataset.pool;
+            renderGacha();
+          });
+        });
+      }
+      if ($('vault-char-select')) {
+        $('vault-char-select').addEventListener('change', (e) => {
+          vaultCharId = e.target.value;
+          renderVault();
+        });
+      }
+      if ($('vault-auto-equip')) {
+        $('vault-auto-equip').addEventListener('click', () => {
+          MCS.Audio.unlock();
+          const res = MCS.Storage.autoEquipCharacter(vaultCharId);
+          if (res.ok) {
+            MCS.Audio.playLevelUp();
+            showToast(res.equippedCount > 0 ? '已自動穿戴 ' + res.equippedCount + ' 件最強專屬裝備！' : '目前尚無此角色的專屬裝備');
+            renderVault();
+            refreshMenu();
+          }
+        });
+      }
+      if ($('vault-sort')) {
+        $('vault-sort').addEventListener('change', (e) => {
+          vaultSort = e.target.value;
+          renderVault();
+        });
+      }
+      if ($('vault-filter-insect')) {
+        $('vault-filter-insect').addEventListener('change', (e) => {
+          vaultFilterInsect = e.target.value;
+          renderVault();
+        });
+      }
+      if ($('vault-filter-slot')) {
+        $('vault-filter-slot').addEventListener('change', (e) => {
+          vaultFilterSlot = e.target.value;
+          renderVault();
+        });
+      }
+      if ($('vault-filter-rarity')) {
+        $('vault-filter-rarity').addEventListener('change', (e) => {
+          vaultFilterRarity = e.target.value;
+          renderVault();
+        });
+      }
       $('btn-open-ach').addEventListener('click', () => { MCS.Audio.unlock(); MCS.Audio.playClick(); openAchievements(); });
       $('btn-open-recipes').addEventListener('click', () => { MCS.Audio.unlock(); MCS.Audio.playClick(); openRecipes(false); });
       if ($('btn-open-leaderboard')) {
@@ -1200,9 +1534,22 @@
         engine.resume();
       });
 
-      // 扭蛋
+      // 扭蛋（雙卡池：鳴蟲夥伴／專屬武具＆護甲）
       const doGacha = (count) => {
         MCS.Audio.unlock();
+        if (gachaPool === 'equip') {
+          const res = MCS.Storage.rollEquipGacha(count);
+          if (!res.ok) {
+            showToast(res.reason === 'inventory_full' ? '收藏庫已滿，請先分解部分裝備！' : '金音幣不足，多玩一局收集吧！');
+            return;
+          }
+          const gotRare = res.results.some((r) => r.rarity === 'SSR' || r.rarity === 'UR');
+          if (gotRare) MCS.Audio.playEvolve();
+          else MCS.Audio.playChest();
+          renderGacha(res.results);
+          refreshMenu();
+          return;
+        }
         const res = MCS.Storage.rollGacha(count);
         if (!res.ok) {
           showToast('金音幣不足，多玩一局收集吧！');
@@ -1318,7 +1665,10 @@
           return;
         }
         if (e.code === 'Escape' || e.code === 'KeyP') {
-          if (!$('scr-leaderboard').classList.contains('hidden')) {
+          if (!$('scr-vault').classList.contains('hidden')) {
+            $('scr-vault').classList.add('hidden');
+            refreshMenu();
+          } else if (!$('scr-leaderboard').classList.contains('hidden')) {
             $('scr-leaderboard').classList.add('hidden');
             refreshMenu();
           } else if (!$('scr-recipes').classList.contains('hidden')) {

@@ -1544,10 +1544,43 @@
   ];
 
   const GAME_MODES = [
-    { id: 'normal', name: '夏夜音樂會', desc: '每分鐘 Boss・10 分鐘最終 BOSS 衝榜', hpMult: 1.0, dmgMult: 1.0, coinMult: 1.0, endless: true },
-    { id: 'hard', name: '狂想挑戰', desc: '敵人強化 1.4x・金音幣 1.5x', hpMult: 1.4, dmgMult: 1.25, coinMult: 1.5, endless: true },
-    { id: 'endless', name: '極限衝榜', desc: '敵人加速成長・金音幣 1.2x', hpMult: 1.15, dmgMult: 1.1, coinMult: 1.2, endless: true },
+    { id: 'normal', name: '夏夜音樂會', desc: '每分鐘 Boss・10 分鐘最終 BOSS 衝榜', hpMult: 1.0, dmgMult: 1.0, speedMult: 1.0, spawnRateMult: 1.0, extraBatch: 0, coinMult: 1.0, endless: true, hellMode: false },
+    { id: 'hard', name: '狂想挑戰', desc: '敵人強化 1.4x・金音幣 1.5x', hpMult: 1.4, dmgMult: 1.25, speedMult: 1.08, spawnRateMult: 1.15, extraBatch: 0, coinMult: 1.5, endless: true, hellMode: false },
+    { id: 'endless', name: '極限衝榜', desc: '敵人加速成長・金音幣 1.2x', hpMult: 1.15, dmgMult: 1.1, speedMult: 1.04, spawnRateMult: 1.08, extraBatch: 0, coinMult: 1.2, endless: true, hellMode: false },
+    { id: 'hell', name: '🔥 地獄衝榜', desc: '開局地獄高壓・限滿強化挑戰・金音幣 2.5x', hpMult: 3.4, dmgMult: 2.8, speedMult: 1.32, spawnRateMult: 1.75, extraBatch: 2, coinMult: 2.5, endless: true, hellMode: true },
   ];
+
+  // 地獄衝榜開局額外突襲事件
+  const HELL_AMBUSH_EVENTS = [
+    { time: 20, type: 'elite', enemy: 'mantis', count: 2, title: '🔥 地獄突襲：雙菁英螳螂圍攻！' },
+    { time: 90, type: 'elite', enemy: 'beetle', count: 2, title: '🔥 地獄突襲：雙鐵甲菁英獨角仙！' },
+  ];
+
+  // 7 部位專屬冠名裝備（每隻角色不共用）
+  const EQUIP_SLOTS = [
+    { id: 'weapon', name: '武具', emoji: '⚔️', suffix: '專屬武具', baseStats: { might: 0.08, crit: 0.015 } },
+    { id: 'hands', name: '手部護甲', emoji: '🧤', suffix: '前足護手', baseStats: { cooldown: -0.02, area: 0.03 } },
+    { id: 'legs', name: '腿部護甲', emoji: '🥾', suffix: '疾躍護腿', baseStats: { speed: 0.03, magnet: 0.04 } },
+    { id: 'head', name: '頭部護甲', emoji: '🪖', suffix: '觸角戰盔', baseStats: { xpMult: 0.05, crit: 0.015 } },
+    { id: 'chest', name: '胸部護甲', emoji: '🛡️', suffix: '堅甲胸鎧', baseStats: { maxHp: 15, armor: 1 } },
+    { id: 'abdomen', name: '腹部護甲', emoji: '🪲', suffix: '共鳴腹甲', baseStats: { regen: 0.4, maxHp: 10 } },
+    { id: 'accessory', name: '飾品', emoji: '💎', suffix: '夏夜秘寶飾品', baseStats: { might: 0.05, luck: 0.05, armor: 0.5 } },
+  ];
+
+  // 5 級稀有度（N / R / SR / SSR / UR）
+  const EQUIP_RARITIES = [
+    { id: 'N', name: '普通', rank: 1, mult: 1.0, weight: 40, color: '#94a3b8', dismantleCoins: 15 },
+    { id: 'R', name: '精良', rank: 2, mult: 1.45, weight: 30, color: '#38bdf8', dismantleCoins: 25 },
+    { id: 'SR', name: '稀有', rank: 3, mult: 2.0, weight: 18, color: '#a855f7', dismantleCoins: 45 },
+    { id: 'SSR', name: '史詩', rank: 4, mult: 2.75, weight: 9, color: '#f59e0b', dismantleCoins: 90 },
+    { id: 'UR', name: '傳說', rank: 5, mult: 3.7, weight: 3, color: '#ef4444', dismantleCoins: 180 },
+  ];
+
+  const EQUIP_MAX_LEVEL = 10;
+  const EQUIP_MAX_INVENTORY = 300;
+  const EQUIP_GACHA_SINGLE_COST = 60;
+  const EQUIP_GACHA_MULTI_COST = 270;
+  const EQUIP_GACHA_PITY_THRESHOLD = 5;
 
   // 鳴蟲百科教室（5 大核心主題）
   const ENCYCLOPEDIA_TOPICS = [
@@ -1769,6 +1802,85 @@
   const PASSIVE_MAP = Object.fromEntries(PASSIVES.map((x) => [x.id, x]));
   const UPGRADE_MAP = Object.fromEntries(META_UPGRADES.map((x) => [x.id, x]));
   const MODE_MAP = Object.fromEntries(GAME_MODES.map((x) => [x.id, x]));
+  const EQUIP_SLOT_MAP = Object.fromEntries(EQUIP_SLOTS.map((x) => [x.id, x]));
+  const EQUIP_RARITY_MAP = Object.fromEntries(EQUIP_RARITIES.map((x) => [x.id, x]));
+  const INSECT_ORDER_MAP = Object.fromEntries(INSECTS.map((x, idx) => [x.id, idx]));
+  const EQUIP_SLOT_ORDER_MAP = Object.fromEntries(EQUIP_SLOTS.map((x, idx) => [x.id, idx]));
+
+  function getEquipEnhanceCost(currentLevel) {
+    const lv = Math.max(0, Math.floor(Number(currentLevel) || 0));
+    if (lv >= EQUIP_MAX_LEVEL) return 0;
+    // 每次強化所需金音幣按 10 的倍數增長：10, 20, 30, ..., 100
+    return (lv + 1) * 10;
+  }
+
+  function getEquipDisplayName(item) {
+    if (!item) return '';
+    const ins = INSECT_MAP[item.insectId];
+    const slotDef = EQUIP_SLOT_MAP[item.slot];
+    if (!ins || !slotDef) return '神秘裝備';
+    if (item.slot === 'weapon') {
+      const wDef = WEAPON_MAP[ins.startWeapon];
+      return ins.name + '・' + (wDef ? wDef.name + '武具' : slotDef.suffix);
+    }
+    return ins.name + '・' + slotDef.suffix;
+  }
+
+  function getEquipStats(item) {
+    const out = {};
+    if (!item) return out;
+    const slotDef = EQUIP_SLOT_MAP[item.slot];
+    const rarityDef = EQUIP_RARITY_MAP[item.rarity];
+    if (!slotDef || !rarityDef) return out;
+    const lv = Math.max(0, Math.min(EQUIP_MAX_LEVEL, Math.floor(Number(item.level) || 0)));
+    const scale = rarityDef.mult * (1 + lv * 0.15);
+
+    for (const [k, baseVal] of Object.entries(slotDef.baseStats)) {
+      const raw = baseVal * scale;
+      if (k === 'maxHp') {
+        out[k] = Math.round(raw);
+      } else if (k === 'armor') {
+        out[k] = raw >= 1 ? Math.round(raw) : Math.round(raw * 10) / 10;
+      } else if (k === 'regen') {
+        out[k] = Math.round(raw * 10) / 10;
+      } else {
+        out[k] = Math.round(raw * 1000) / 1000;
+      }
+    }
+    return out;
+  }
+
+  function formatEquipStatsText(stats) {
+    if (!stats || typeof stats !== 'object') return '';
+    const parts = [];
+    if (stats.might) parts.push('傷害 +' + Math.round(stats.might * 100) + '%');
+    if (stats.crit) parts.push('暴擊 +' + Math.round(stats.crit * 1000) / 10 + '%');
+    if (stats.cooldown) parts.push('冷卻 ' + Math.round(stats.cooldown * 100) + '%');
+    if (stats.area) parts.push('範圍 +' + Math.round(stats.area * 100) + '%');
+    if (stats.speed) parts.push('移速 +' + Math.round(stats.speed * 100) + '%');
+    if (stats.magnet) parts.push('拾取 +' + Math.round(stats.magnet * 100) + '%');
+    if (stats.xpMult) parts.push('經驗 +' + Math.round(stats.xpMult * 100) + '%');
+    if (stats.maxHp) parts.push('HP +' + Math.round(stats.maxHp));
+    if (stats.armor) parts.push('減傷 +' + (Math.round(stats.armor * 10) / 10));
+    if (stats.regen) parts.push('回血 +' + (Math.round(stats.regen * 10) / 10) + '/秒');
+    if (stats.luck) parts.push('幸運 +' + Math.round(stats.luck * 100) + '%');
+    return parts.join('・') || '無加成';
+  }
+
+  function getEquipPowerScore(item) {
+    if (!item) return 0;
+    const rarityDef = EQUIP_RARITY_MAP[item.rarity];
+    const lv = Math.max(0, Math.min(EQUIP_MAX_LEVEL, Math.floor(Number(item.level) || 0)));
+    return (rarityDef ? rarityDef.rank : 1) * 100 + lv * 15;
+  }
+
+  function getEquipDismantleValue(item) {
+    if (!item) return 0;
+    const rarityDef = EQUIP_RARITY_MAP[item.rarity];
+    const lv = Math.max(0, Math.min(EQUIP_MAX_LEVEL, Math.floor(Number(item.level) || 0)));
+    const spentEnhanceCoins = lv * (lv + 1) * 5; // sum of 10*(1..lv) = 5*lv*(lv+1)
+    return (rarityDef ? rarityDef.dismantleCoins : 15) + Math.floor(spentEnhanceCoins * 0.5);
+  }
 
   function getWaveAt(elapsedSec) {
     for (let i = 0; i < WAVES.length; i++) {
@@ -1799,6 +1911,9 @@
     META_UPGRADES,
     ACHIEVEMENTS,
     GAME_MODES,
+    HELL_AMBUSH_EVENTS,
+    EQUIP_SLOTS,
+    EQUIP_RARITIES,
     ENCYCLOPEDIA_TOPICS,
     QUIZZES,
     INSECT_MAP,
@@ -1806,14 +1921,29 @@
     PASSIVE_MAP,
     UPGRADE_MAP,
     MODE_MAP,
+    EQUIP_SLOT_MAP,
+    EQUIP_RARITY_MAP,
+    INSECT_ORDER_MAP,
+    EQUIP_SLOT_ORDER_MAP,
     GACHA_SINGLE_COST: 80,
     GACHA_MULTI_COST: 360,
     GACHA_PITY_THRESHOLD: 5,
+    EQUIP_MAX_LEVEL,
+    EQUIP_MAX_INVENTORY,
+    EQUIP_GACHA_SINGLE_COST,
+    EQUIP_GACHA_MULTI_COST,
+    EQUIP_GACHA_PITY_THRESHOLD,
     MAX_WEAPON_SLOTS: 5,
     MAX_PASSIVE_SLOTS: 5,
     VICTORY_TIME: 600,
     getWaveAt,
     getXpRequired,
     getMetaUpgradeCost,
+    getEquipEnhanceCost,
+    getEquipDisplayName,
+    getEquipStats,
+    formatEquipStatsText,
+    getEquipPowerScore,
+    getEquipDismantleValue,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

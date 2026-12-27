@@ -419,7 +419,7 @@ button {
 
 .mode-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
   margin-bottom: 12px;
 }
@@ -450,6 +450,21 @@ button {
   background: var(--leaf-bg);
   border-color: var(--teal);
   box-shadow: inset 0 0 0 1px var(--teal);
+}
+
+.mode-pill.is-hell {
+  border-color: #b91c1c;
+  background: linear-gradient(155deg, #fff5f5, #ffe2e2);
+}
+
+.mode-pill.is-hell b {
+  color: #991b1b;
+}
+
+.mode-pill.is-hell.active {
+  background: linear-gradient(155deg, #fee2e2, #fecaca);
+  border-color: #991b1b;
+  box-shadow: inset 0 0 0 2px #dc2626, 0 0 10px rgba(220, 38, 38, 0.25);
 }
 
 .menu-grid {
@@ -1023,6 +1038,229 @@ button {
 
 .dex-rarity.SR { background: #a8dadc; }
 .dex-rarity.SSR { background: #ffd166; }
+
+/* 5 級專屬裝備稀有度標籤 */
+.rarity-badge {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  color: #ffffff;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+}
+.rarity-N { background: #64748b; }
+.rarity-R { background: #0284c7; }
+.rarity-SR { background: #9333ea; }
+.rarity-SSR { background: #d97706; }
+.rarity-UR { background: linear-gradient(135deg, #dc2626, #f59e0b); }
+
+.gacha-drop.rarity-border-N { border-color: #94a3b8; background: #f8fafc; }
+.gacha-drop.rarity-border-R { border-color: #38bdf8; background: #f0f9ff; }
+.gacha-drop.rarity-border-SR { border-color: #a855f7; background: #faf5ff; }
+.gacha-drop.rarity-border-SSR { border-color: #f59e0b; background: #fffbeb; }
+.gacha-drop.rarity-border-UR { border-color: #dc2626; background: linear-gradient(160deg, #fef2f2, #fef9c3); box-shadow: 0 0 12px rgba(239, 68, 68, 0.35); }
+
+.gacha-equip-icon {
+  font-size: 2rem;
+  line-height: 1.1;
+  margin-bottom: 4px;
+}
+
+.gacha-drop small {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.74rem;
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+/* 裝備收藏庫 */
+.vault-loadout {
+  background: var(--card-soft);
+  border: 2.5px solid var(--line);
+  border-radius: 18px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.vault-loadout-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.vault-select {
+  min-height: 36px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  padding: 4px 10px;
+  background: #ffffff;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.vault-slots {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.vault-slot {
+  background: #ffffff;
+  border: 2px dashed #94a3b8;
+  border-radius: 12px;
+  padding: 6px 4px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.72rem;
+  min-height: 76px;
+  justify-content: center;
+}
+
+.vault-slot.filled {
+  border-style: solid;
+  border-color: var(--line);
+  background: var(--amber-bg);
+}
+
+.vault-slot-icon {
+  font-size: 1.3rem;
+}
+
+.vault-slot b {
+  font-size: 0.68rem;
+  color: var(--ink);
+}
+
+.vault-summary {
+  margin-top: 8px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--teal-dark);
+}
+
+.vault-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.vault-count {
+  margin-left: auto;
+  font-size: 0.82rem;
+  font-weight: 900;
+  color: var(--muted);
+}
+
+.vault-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.vault-card {
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  padding: 10px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vault-card.is-equipped {
+  background: #fffbeb;
+  box-shadow: inset 0 0 0 1.5px #d97706;
+}
+
+.vault-card.rarity-border-N { border-color: #94a3b8; }
+.vault-card.rarity-border-R { border-color: #38bdf8; }
+.vault-card.rarity-border-SR { border-color: #a855f7; }
+.vault-card.rarity-border-SSR { border-color: #f59e0b; }
+.vault-card.rarity-border-UR { border-color: #dc2626; }
+
+.vault-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.vault-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vault-card-title span {
+  font-size: 1.45rem;
+}
+
+.vault-card-title b {
+  font-size: 0.88rem;
+  line-height: 1.2;
+}
+
+.vault-card-meta {
+  font-size: 0.74rem;
+  color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.vault-card-stats {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--teal-dark);
+  background: var(--card-soft);
+  border-radius: 8px;
+  padding: 4px 8px;
+  line-height: 1.35;
+}
+
+.vault-card-actions {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+
+.vault-card-actions .btn.small {
+  flex: 1 1 auto;
+  padding: 4px 6px;
+  font-size: 0.72rem;
+  min-height: 30px;
+}
+
+@media (max-width: 820px) {
+  .vault-slots {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .vault-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .vault-grid {
+    grid-template-columns: 1fr;
+  }
+}
 
 .dex-listened {
   position: absolute;

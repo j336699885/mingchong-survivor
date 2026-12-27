@@ -60,18 +60,19 @@
       const D = MCS.Data;
       const base = D.INSECT_MAP[s.insectId].baseStats;
       const meta = s.metaBonuses;
+      const gear = s.gearBonuses || {};
 
-      let maxHp = base.maxHp + meta.hp;
-      let speedMult = 1 + meta.speed;
-      let mightMult = 1 + meta.might;
-      let areaMult = 1;
-      let cdMult = 1;
-      let crit = base.crit;
-      let armor = base.armor;
-      let magnetMult = 1 + meta.magnet;
-      let xpMult = base.xpMult + meta.xpMult;
-      let regen = base.regen;
-      let luck = base.luck;
+      let maxHp = base.maxHp + meta.hp + (gear.maxHp || 0);
+      let speedMult = 1 + meta.speed + (gear.speed || 0);
+      let mightMult = 1 + meta.might + (gear.might || 0);
+      let areaMult = 1 + (gear.area || 0);
+      let cdMult = 1 + (gear.cooldown || 0);
+      let crit = base.crit + (gear.crit || 0);
+      let armor = base.armor + (gear.armor || 0);
+      let magnetMult = 1 + meta.magnet + (gear.magnet || 0);
+      let xpMult = base.xpMult + meta.xpMult + (gear.xpMult || 0);
+      let regen = base.regen + (gear.regen || 0);
+      let luck = base.luck + (gear.luck || 0);
 
       for (const p of s.passives) {
         const def = D.PASSIVE_MAP[p.id];
@@ -134,6 +135,10 @@
       const mode = D.MODE_MAP[modeId] || D.GAME_MODES[0];
       const ins = D.INSECT_MAP[insId];
       const metaBonuses = MCS.Storage ? MCS.Storage.getMetaBonuses() : { might: 0, hp: 0, speed: 0, magnet: 0, xpMult: 0, rerolls: 1 };
+      const gearBonuses = MCS.Storage && MCS.Storage.getCharacterGearBonuses
+        ? MCS.Storage.getCharacterGearBonuses(insId)
+        : { maxHp: 0, might: 0, crit: 0, cooldown: 0, area: 0, speed: 0, magnet: 0, xpMult: 0, armor: 0, regen: 0, luck: 0, equippedCount: 0 };
+      const initMaxHp = Math.round(ins.baseStats.maxHp + metaBonuses.hp + (gearBonuses.maxHp || 0));
 
       clearInput();
       lastTs = 0;
@@ -148,6 +153,7 @@
         mode,
         insectId: insId,
         metaBonuses,
+        gearBonuses,
         elapsed: 0,
         kills: 0,
         coins: 0,
@@ -173,8 +179,8 @@
           facing: 1,
           dirX: 1,
           dirY: 0,
-          hp: ins.baseStats.maxHp + metaBonuses.hp,
-          maxHp: ins.baseStats.maxHp + metaBonuses.hp,
+          hp: initMaxHp,
+          maxHp: initMaxHp,
           invuln: 0,
           hitFlash: 0,
           orbitAngle: 0,
@@ -453,7 +459,7 @@
         y: ey,
         hp: Math.round(def.hp * hpScale),
         maxHp: Math.round(def.hp * hpScale),
-        speed: def.speed * (isElite ? 1.1 : 1),
+        speed: def.speed * (isElite ? 1.1 : 1) * (def.unbeatable ? 1 : (state.mode.speedMult || 1)),
         dmg: Math.round(def.dmg * dmgScale),
         radius: def.radius * (isElite ? 1.25 : 1),
         xp: def.xp * (isElite ? 4 : 1),
@@ -1177,11 +1183,31 @@
       const wave = D.getWaveAt(state.elapsed);
       state.spawnTimer -= dt;
       if (state.spawnTimer <= 0) {
-        state.spawnTimer = wave.interval;
+        state.spawnTimer = wave.interval / (state.mode.spawnRateMult || 1);
         if (state.enemies.length < MAX_ENEMIES) {
-          for (let i = 0; i < wave.batch; i++) {
-            const pick = wave.pool[Math.floor(Math.random() * wave.pool.length)];
+          const batchCount = wave.batch + (state.mode.extraBatch || 0);
+          let spawnPool = wave.pool;
+          if (state.mode.hellMode) {
+            if (state.elapsed < 60) spawnPool = ['mosquito', 'frog', 'spider', 'mantis'];
+            else if (state.elapsed < 120) spawnPool = ['frog', 'spider', 'mantis', 'beetle'];
+          }
+          for (let i = 0; i < batchCount; i++) {
+            const pick = spawnPool[Math.floor(Math.random() * spawnPool.length)];
             spawnEnemy(pick, false);
+          }
+        }
+      }
+
+      if (state.mode.hellMode && Array.isArray(D.HELL_AMBUSH_EVENTS)) {
+        for (const ev of D.HELL_AMBUSH_EVENTS) {
+          const key = 'hell_' + ev.time;
+          if (!state.firedEvents[key] && state.elapsed >= ev.time) {
+            state.firedEvents[key] = true;
+            const cnt = ev.count || 1;
+            for (let i = 0; i < cnt; i++) {
+              spawnEnemy(ev.enemy, ev.type === 'elite');
+            }
+            onBossWarn(ev.title, ev.type);
           }
         }
       }
@@ -1718,6 +1744,62 @@
       });
     }
 
+    function getBossIndicators() {
+      if (!state) return [];
+      const ox = viewW / 2 - state.player.x;
+      const oy = viewH / 2 - state.player.y;
+      const cx = viewW / 2;
+      const cy = viewH / 2;
+      const padX = 46;
+      const padTop = 118;
+      const padBottom = 76;
+      const minX = padX;
+      const maxX = Math.max(padX, viewW - padX);
+      const minY = padTop;
+      const maxY = Math.max(padTop, viewH - padBottom);
+      const halfW = Math.max(1, (maxX - minX) / 2);
+      const halfH = Math.max(1, (maxY - minY) / 2);
+      const boxCx = (minX + maxX) / 2;
+      const boxCy = (minY + maxY) / 2;
+
+      const list = [];
+      for (const e of state.enemies) {
+        if (!e.isBoss || e.dead) continue;
+        const sx = e.x + ox;
+        const sy = e.y + oy;
+        const dx = e.x - state.player.x;
+        const dy = e.y - state.player.y;
+        const dist = Math.hypot(dx, dy);
+        const angle = Math.atan2(dy, dx);
+        const offscreen = sx < 24 || sx > viewW - 24 || sy < 72 || sy > viewH - 24;
+        let ix = sx;
+        let iy = sy - e.radius * 1.45 - 20;
+
+        if (offscreen) {
+          const rdx = sx - boxCx;
+          const rdy = sy - boxCy;
+          const tx = Math.abs(rdx) > 0.001 ? halfW / Math.abs(rdx) : Infinity;
+          const ty = Math.abs(rdy) > 0.001 ? halfH / Math.abs(rdy) : Infinity;
+          const scale = Math.min(tx, ty, 1);
+          ix = clamp(boxCx + rdx * scale, minX, maxX);
+          iy = clamp(boxCy + rdy * scale, minY, maxY);
+        }
+
+        list.push({
+          uid: e.uid,
+          id: e.id,
+          name: e.name,
+          unbeatable: Boolean(e.unbeatable),
+          offscreen,
+          x: ix,
+          y: iy,
+          angle,
+          distMeters: Math.max(1, Math.round(dist / 10)),
+        });
+      }
+      return list;
+    }
+
     function render() {
       if (!ctx || !canvas) return;
       const SP = MCS.Sprites;
@@ -2038,6 +2120,78 @@
       }
       ctx.globalAlpha = 1;
 
+      // BOSS 所在方向提示（螢幕邊緣指向箭頭與距離，場內顯示頭頂標記）
+      const bossInds = getBossIndicators();
+      for (const ind of bossInds) {
+        ctx.save();
+        if (ind.offscreen) {
+          const pulse = 1 + Math.sin(t * 7) * 0.1;
+          const mainColor = ind.unbeatable ? '#6d28d9' : '#dc2626';
+          const rimColor = ind.unbeatable ? '#fde047' : '#ffd166';
+
+          // 外圈光暈
+          ctx.translate(ind.x, ind.y);
+          ctx.fillStyle = ind.unbeatable ? 'rgba(192, 132, 252, 0.35)' : 'rgba(239, 68, 68, 0.32)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 26 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 旋轉箭頭指向 BOSS
+          ctx.save();
+          ctx.rotate(ind.angle);
+          ctx.fillStyle = rimColor;
+          ctx.strokeStyle = '#173b2e';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(31, 0);
+          ctx.lineTo(14, -11);
+          ctx.lineTo(14, 11);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+
+          // 中央圓形徽章
+          ctx.fillStyle = mainColor;
+          ctx.strokeStyle = rimColor;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, 17, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#fffef8';
+          ctx.font = '900 15px "Microsoft JhengHei", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(ind.unbeatable ? '⚡' : '👑', 0, 0.5);
+
+          // 距離文字（自動靠內偏移避免切邊）
+          const label = (ind.unbeatable ? '最終 ' : 'BOSS ') + ind.distMeters + 'm';
+          const lx = ind.x > viewW - 88 ? -20 : ind.x < 88 ? 20 : 0;
+          const ly = ind.y > viewH - 96 ? -30 : 30;
+          ctx.font = '900 12px "Microsoft JhengHei", sans-serif';
+          ctx.strokeStyle = '#173b2e';
+          ctx.lineWidth = 3.5;
+          ctx.strokeText(label, lx, ly);
+          ctx.fillStyle = rimColor;
+          ctx.fillText(label, lx, ly);
+        } else {
+          // 場內 BOSS 頭頂浮動標記
+          const bob = Math.sin(t * 6) * 4;
+          const label = ind.unbeatable ? '▼ 最終 BOSS' : '▼ BOSS';
+          ctx.font = '900 12px "Microsoft JhengHei", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.strokeStyle = '#173b2e';
+          ctx.lineWidth = 3.5;
+          ctx.strokeText(label, ind.x, ind.y + bob);
+          ctx.fillStyle = ind.unbeatable ? '#fde047' : '#ff6b6b';
+          ctx.fillText(label, ind.x, ind.y + bob);
+        }
+        ctx.restore();
+      }
+
       // 動態觸控虛擬搖桿
       if (joy.active) {
         ctx.save();
@@ -2163,6 +2317,7 @@
       finishRunEarly,
       spawnEnemy,
       gainXp,
+      getBossIndicators,
       getState: () => state,
       setKey: (code, val) => { keys[code] = val; },
     };

@@ -31,6 +31,10 @@
       claimedAchievements: [],
       gachaPulls: 0,
       gachaPity: 0,
+      equipmentInventory: [],
+      equippedGear: {},
+      equipGachaPity: 0,
+      nextEquipSeq: 1,
       runsPlayed: 0,
       clears: 0,
       totalKills: 0,
@@ -160,6 +164,56 @@
       sfx: raw.settings && typeof raw.settings.sfx === 'boolean' ? raw.settings.sfx : true,
     };
 
+    // 專屬裝備收藏庫與角色穿戴欄位驗證
+    const cleanInv = [];
+    const seenUids = new Set();
+    let maxSeq = 0;
+    if (Array.isArray(raw.equipmentInventory)) {
+      for (const item of raw.equipmentInventory) {
+        if (!item || typeof item !== 'object') continue;
+        const uid = String(item.uid || '').trim();
+        if (!uid || seenUids.has(uid)) continue;
+        if (!D.INSECT_MAP[item.insectId]) continue;
+        if (!D.EQUIP_SLOT_MAP[item.slot]) continue;
+        if (!D.EQUIP_RARITY_MAP[item.rarity]) continue;
+        const lv = Math.max(0, Math.min(D.EQUIP_MAX_LEVEL, Math.floor(Number(item.level) || 0)));
+        const obtainedAt = Math.max(1, Math.floor(Number(item.obtainedAt) || Date.now()));
+        seenUids.add(uid);
+        const m = /^eq_(\d+)$/.exec(uid);
+        if (m) maxSeq = Math.max(maxSeq, Number(m[1]));
+        cleanInv.push({
+          uid,
+          insectId: item.insectId,
+          slot: item.slot,
+          rarity: item.rarity,
+          level: lv,
+          obtainedAt,
+        });
+        if (cleanInv.length >= D.EQUIP_MAX_INVENTORY) break;
+      }
+    }
+    merged.equipmentInventory = cleanInv;
+    const invByUid = new Map(cleanInv.map((x) => [x.uid, x]));
+
+    const cleanEquipped = {};
+    if (raw.equippedGear && typeof raw.equippedGear === 'object') {
+      for (const [insId, slotsObj] of Object.entries(raw.equippedGear)) {
+        if (!D.INSECT_MAP[insId] || !slotsObj || typeof slotsObj !== 'object') continue;
+        const outSlots = {};
+        for (const [slotId, uid] of Object.entries(slotsObj)) {
+          if (!D.EQUIP_SLOT_MAP[slotId]) continue;
+          const found = invByUid.get(String(uid || ''));
+          if (found && found.insectId === insId && found.slot === slotId) {
+            outSlots[slotId] = found.uid;
+          }
+        }
+        if (Object.keys(outSlots).length > 0) cleanEquipped[insId] = outSlots;
+      }
+    }
+    merged.equippedGear = cleanEquipped;
+    merged.equipGachaPity = Math.max(0, Math.floor(Number(raw.equipGachaPity) || 0));
+    merged.nextEquipSeq = Math.max(maxSeq + 1, Math.floor(Number(raw.nextEquipSeq) || 1));
+
     return merged;
   }
 
@@ -194,6 +248,7 @@
     if (Array.isArray(s.discoveredEvolutions) && s.discoveredEvolutions.length > 0) return true;
     if (Array.isArray(s.answeredQuizzes) && s.answeredQuizzes.length > 0) return true;
     if (Array.isArray(s.claimedAchievements) && s.claimedAchievements.length > 0) return true;
+    if (Array.isArray(s.equipmentInventory) && s.equipmentInventory.length > 0) return true;
     if (s.metaUpgrades && typeof s.metaUpgrades === 'object') {
       for (const k of Object.keys(s.metaUpgrades)) {
         if ((Number(s.metaUpgrades[k]) || 0) > 0) return true;
@@ -595,6 +650,275 @@
     return { ok: true, cost, results, coins: s.coins };
   }
 
+  // ===== 專屬冠名裝備（武具／護甲／飾品）系統 =====
+  function pickWeightedRarity(rarities, rand) {
+    let total = 0;
+    for (const r of rarities) total += r.weight;
+    let roll = rand() * total;
+    for (const r of rarities) {
+      roll -= r.weight;
+      if (roll <= 0) return r;
+    }
+    return rarities[rarities.length - 1];
+  }
+
+  function createEquipmentItem(insectId, slot, rarity, obtainedAt) {
+    const s = get();
+    const uid = 'eq_' + s.nextEquipSeq;
+    s.nextEquipSeq += 1;
+    return {
+      uid,
+      insectId,
+      slot,
+      rarity,
+      level: 0,
+      obtainedAt: obtainedAt || Date.now(),
+    };
+  }
+
+  function rollEquipGacha(count, rngFn) {
+    const rand = rngFn || Math.random;
+    const D = MCS.Data;
+    const s = get();
+    const n = count === 5 ? 5 : 1;
+    const cost = n === 5 ? D.EQUIP_GACHA_MULTI_COST : D.EQUIP_GACHA_SINGLE_COST;
+    if (s.coins < cost) return { ok: false, reason: 'not_enough_coins', cost };
+    if (s.equipmentInventory.length + n > D.EQUIP_MAX_INVENTORY) {
+      return { ok: false, reason: 'inventory_full' };
+    }
+
+    const highRarities = D.EQUIP_RARITIES.filter((r) => r.rank >= 3); // SR, SSR, UR
+    s.coins -= cost;
+    const nowBase = Date.now();
+    const results = [];
+
+    for (let i = 0; i < n; i++) {
+      s.gachaPulls += 1;
+      s.equipGachaPity += 1;
+
+      const pityHit = s.equipGachaPity >= D.EQUIP_GACHA_PITY_THRESHOLD;
+      const rarityObj = pityHit
+        ? pickWeightedRarity(highRarities, rand)
+        : pickWeightedRarity(D.EQUIP_RARITIES, rand);
+
+      if (rarityObj.rank >= 3) {
+        s.equipGachaPity = 0;
+      }
+
+      // 70% 機率抽到已解鎖角色專屬裝備，30% 機率抽到全圖鑑任意角色專屬裝備
+      const useUnlockedPool = s.unlockedInsects.length > 0 && rand() < 0.7;
+      const pool = useUnlockedPool ? s.unlockedInsects : D.INSECTS.map((x) => x.id);
+      const pickedInsId = pool[Math.floor(rand() * pool.length)];
+      const pickedSlot = D.EQUIP_SLOTS[Math.floor(rand() * D.EQUIP_SLOTS.length)].id;
+
+      const item = createEquipmentItem(pickedInsId, pickedSlot, rarityObj.id, nowBase + i);
+      s.equipmentInventory.push(item);
+
+      results.push({
+        type: 'equip',
+        rarity: rarityObj.id,
+        item,
+        label: D.getEquipDisplayName(item),
+        isPity: pityHit,
+      });
+    }
+
+    save();
+    return { ok: true, cost, results, coins: s.coins };
+  }
+
+  function findEquipItem(uid) {
+    const s = get();
+    return s.equipmentInventory.find((x) => x.uid === uid) || null;
+  }
+
+  function isItemEquipped(uid) {
+    const s = get();
+    const item = findEquipItem(uid);
+    if (!item) return false;
+    const slotsObj = s.equippedGear[item.insectId];
+    return Boolean(slotsObj && slotsObj[item.slot] === uid);
+  }
+
+  function getEquippedItem(insectId, slot) {
+    const s = get();
+    const slotsObj = s.equippedGear[insectId];
+    if (!slotsObj || !slotsObj[slot]) return null;
+    return findEquipItem(slotsObj[slot]);
+  }
+
+  function equipItem(uid) {
+    const s = get();
+    const item = findEquipItem(uid);
+    if (!item) return { ok: false, reason: 'not_found' };
+    if (!s.unlockedInsects.includes(item.insectId)) {
+      return { ok: false, reason: 'insect_locked' };
+    }
+    if (!s.equippedGear[item.insectId]) s.equippedGear[item.insectId] = {};
+    s.equippedGear[item.insectId][item.slot] = item.uid;
+    save();
+    return { ok: true, item };
+  }
+
+  function unequipSlot(insectId, slot) {
+    const s = get();
+    if (s.equippedGear[insectId] && s.equippedGear[insectId][slot]) {
+      delete s.equippedGear[insectId][slot];
+      if (Object.keys(s.equippedGear[insectId]).length === 0) {
+        delete s.equippedGear[insectId];
+      }
+      save();
+    }
+    return { ok: true };
+  }
+
+  function autoEquipCharacter(insectId) {
+    const s = get();
+    const D = MCS.Data;
+    if (!s.unlockedInsects.includes(insectId)) {
+      return { ok: false, reason: 'insect_locked' };
+    }
+    let equippedCount = 0;
+    const nextSlots = {};
+    for (const slotDef of D.EQUIP_SLOTS) {
+      const candidates = s.equipmentInventory.filter(
+        (x) => x.insectId === insectId && x.slot === slotDef.id
+      );
+      if (candidates.length === 0) continue;
+      candidates.sort((a, b) => {
+        const scoreDiff = D.getEquipPowerScore(b) - D.getEquipPowerScore(a);
+        if (scoreDiff !== 0) return scoreDiff;
+        return b.obtainedAt - a.obtainedAt;
+      });
+      nextSlots[slotDef.id] = candidates[0].uid;
+      equippedCount += 1;
+    }
+    if (equippedCount > 0) {
+      s.equippedGear[insectId] = nextSlots;
+    } else {
+      delete s.equippedGear[insectId];
+    }
+    save();
+    return { ok: true, equippedCount };
+  }
+
+  function enhanceEquip(uid) {
+    const s = get();
+    const D = MCS.Data;
+    const item = findEquipItem(uid);
+    if (!item) return { ok: false, reason: 'not_found' };
+    if (item.level >= D.EQUIP_MAX_LEVEL) return { ok: false, reason: 'max_level' };
+    const cost = D.getEquipEnhanceCost(item.level);
+    if (s.coins < cost) return { ok: false, reason: 'not_enough_coins', cost };
+    s.coins -= cost;
+    item.level += 1;
+    save();
+    return { ok: true, level: item.level, cost, coins: s.coins, item };
+  }
+
+  function dismantleEquip(uid) {
+    const s = get();
+    const D = MCS.Data;
+    const idx = s.equipmentInventory.findIndex((x) => x.uid === uid);
+    if (idx === -1) return { ok: false, reason: 'not_found' };
+    const item = s.equipmentInventory[idx];
+    if (s.equippedGear[item.insectId] && s.equippedGear[item.insectId][item.slot] === uid) {
+      return { ok: false, reason: 'equipped' };
+    }
+    const refund = D.getEquipDismantleValue(item);
+    s.equipmentInventory.splice(idx, 1);
+    s.coins += refund;
+    save();
+    return { ok: true, refund, coins: s.coins };
+  }
+
+  function getCharacterGearBonuses(insectId) {
+    const D = MCS.Data;
+    const s = get();
+    const total = {
+      maxHp: 0,
+      might: 0,
+      crit: 0,
+      cooldown: 0,
+      area: 0,
+      speed: 0,
+      magnet: 0,
+      xpMult: 0,
+      armor: 0,
+      regen: 0,
+      luck: 0,
+      equippedCount: 0,
+    };
+    const slotsObj = s.equippedGear[insectId];
+    if (!slotsObj) return total;
+    for (const slotId of Object.keys(slotsObj)) {
+      const item = findEquipItem(slotsObj[slotId]);
+      if (!item || item.insectId !== insectId || item.slot !== slotId) continue;
+      total.equippedCount += 1;
+      const st = D.getEquipStats(item);
+      for (const [k, v] of Object.entries(st)) {
+        if (typeof total[k] === 'number') {
+          total[k] += v;
+        }
+      }
+    }
+    // 清除浮點誤差
+    for (const k of ['might', 'crit', 'cooldown', 'area', 'speed', 'magnet', 'xpMult', 'luck']) {
+      total[k] = Math.round(total[k] * 1000) / 1000;
+    }
+    total.armor = Math.round(total.armor * 10) / 10;
+    total.regen = Math.round(total.regen * 10) / 10;
+    total.maxHp = Math.round(total.maxHp);
+    return total;
+  }
+
+  function getSortedEquipment(opts) {
+    const o = opts || {};
+    const D = MCS.Data;
+    const s = get();
+    let list = s.equipmentInventory.slice();
+
+    if (o.insectId && o.insectId !== 'all') {
+      list = list.filter((x) => x.insectId === o.insectId);
+    }
+    if (o.slot && o.slot !== 'all') {
+      list = list.filter((x) => x.slot === o.slot);
+    }
+    if (o.rarity && o.rarity !== 'all') {
+      list = list.filter((x) => x.rarity === o.rarity);
+    }
+
+    const rankOf = (x) => (D.EQUIP_RARITY_MAP[x.rarity] ? D.EQUIP_RARITY_MAP[x.rarity].rank : 0);
+    const charOf = (x) => (D.INSECT_ORDER_MAP[x.insectId] !== undefined ? D.INSECT_ORDER_MAP[x.insectId] : 999);
+    const slotOf = (x) => (D.EQUIP_SLOT_ORDER_MAP[x.slot] !== undefined ? D.EQUIP_SLOT_ORDER_MAP[x.slot] : 999);
+
+    const sortBy = o.sortBy || 'obtained_desc';
+    list.sort((a, b) => {
+      if (sortBy === 'obtained_asc') {
+        return (a.obtainedAt - b.obtainedAt) || (a.uid.localeCompare(b.uid));
+      }
+      if (sortBy === 'rarity_desc') {
+        return (rankOf(b) - rankOf(a)) || (b.level - a.level) || (b.obtainedAt - a.obtainedAt);
+      }
+      if (sortBy === 'rarity_asc') {
+        return (rankOf(a) - rankOf(b)) || (a.level - b.level) || (a.obtainedAt - b.obtainedAt);
+      }
+      if (sortBy === 'character') {
+        return (charOf(a) - charOf(b)) || (slotOf(a) - slotOf(b)) || (rankOf(b) - rankOf(a)) || (b.level - a.level);
+      }
+      if (sortBy === 'level_desc') {
+        return (b.level - a.level) || (rankOf(b) - rankOf(a)) || (b.obtainedAt - a.obtainedAt);
+      }
+      if (sortBy === 'slot') {
+        return (slotOf(a) - slotOf(b)) || (rankOf(b) - rankOf(a)) || (b.level - a.level);
+      }
+      // default: obtained_desc
+      return (b.obtainedAt - a.obtainedAt) || (b.uid.localeCompare(a.uid));
+    });
+
+    return list;
+  }
+
   function setSetting(key, value) {
     const s = get();
     if (key === 'bgm' || key === 'sfx') {
@@ -631,6 +955,16 @@
     claimAchievement,
     claimAllAchievements,
     rollGacha,
+    rollEquipGacha,
+    equipItem,
+    unequipSlot,
+    autoEquipCharacter,
+    enhanceEquip,
+    dismantleEquip,
+    getEquippedItem,
+    isItemEquipped,
+    getCharacterGearBonuses,
+    getSortedEquipment,
     setSetting,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
