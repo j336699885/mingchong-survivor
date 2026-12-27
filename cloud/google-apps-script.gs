@@ -77,6 +77,19 @@ function getWeekKey(dateObj) {
   return Utilities.formatDate(monUtc, TZ, 'yyyy-MM-dd');
 }
 
+function getMonthKey(dateObj) {
+  return Utilities.formatDate(dateObj || new Date(), TZ, 'yyyy-MM');
+}
+
+function getNextDayResetMs(dateObj) {
+  var d = dateObj || new Date();
+  var parts = Utilities.formatDate(d, TZ, 'yyyy-MM-dd').split('-');
+  var y = Number(parts[0]);
+  var m = Number(parts[1]);
+  var day = Number(parts[2]);
+  return Date.UTC(y, m - 1, day + 1, -8, 0, 0);
+}
+
 function getNextWeekResetMs(dateObj) {
   var d = dateObj || new Date();
   var isoDay = Number(Utilities.formatDate(d, TZ, 'u'));
@@ -87,6 +100,14 @@ function getNextWeekResetMs(dateObj) {
   var day = Number(parts[2]);
   // 台灣時間固定 UTC+8，無日光節約時間
   return Date.UTC(y, m - 1, day + daysToNextMon, -8, 0, 0);
+}
+
+function getNextMonthResetMs(dateObj) {
+  var d = dateObj || new Date();
+  var parts = Utilities.formatDate(d, TZ, 'yyyy-MM-dd').split('-');
+  var y = Number(parts[0]);
+  var m = Number(parts[1]); // 1-based current month -> next month 0-based index
+  return Date.UTC(y, m, 1, -8, 0, 0);
 }
 
 function normalizeSheetDateCell(val) {
@@ -141,16 +162,21 @@ function readLeaderboardRows() {
 
 function buildLeaderboardResponse(period, nowDate) {
   var d = nowDate || new Date();
-  var p = period === 'today' ? 'today' : 'week';
+  var p = period === 'today' ? 'today' : period === 'month' ? 'month' : 'week';
   var dayKey = getDayKey(d);
   var weekKey = getWeekKey(d);
+  var monthKey = getMonthKey(d);
   var rows = readLeaderboardRows();
 
   var bestDmgByAcc = {};
   var bestTimeByAcc = {};
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i];
-    var match = p === 'today' ? r.dayKey === dayKey : r.weekKey === weekKey;
+    var match = p === 'today'
+      ? r.dayKey === dayKey
+      : p === 'month'
+        ? String(r.dayKey || '').slice(0, 7) === monthKey
+        : r.weekKey === weekKey;
     if (!match) continue;
     var key = r.account || 'guest';
 
@@ -183,7 +209,10 @@ function buildLeaderboardResponse(period, nowDate) {
     period: p,
     dayKey: dayKey,
     weekKey: weekKey,
+    monthKey: monthKey,
+    nextDayResetMs: getNextDayResetMs(d),
     nextResetMs: getNextWeekResetMs(d),
+    nextMonthResetMs: getNextMonthResetMs(d),
     topDamage: topDamage,
     topTime: topTime,
   };

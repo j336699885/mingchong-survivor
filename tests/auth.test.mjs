@@ -134,7 +134,12 @@ async function runTests() {
     const lbWeek = await (await fetch(`${baseUrl}/api/leaderboard?period=week`)).json();
     assert.equal(lbWeek.topDamage.length, 2);
     assert.ok(lbWeek.nextResetMs > Date.now());
-    console.log('✅ 後端 /api/leaderboard 本日／本週排行與重置時間驗證通過');
+    const lbMonth = await (await fetch(`${baseUrl}/api/leaderboard?period=month`)).json();
+    assert.equal(lbMonth.ok, true);
+    assert.equal(lbMonth.period, 'month');
+    assert.equal(lbMonth.topDamage.length, 2);
+    assert.ok(lbMonth.nextMonthResetMs > Date.now());
+    console.log('✅ 後端 /api/leaderboard 本日／本週／本月排行與重置時間驗證通過');
   } finally {
     await app.close();
   }

@@ -435,12 +435,27 @@
     return getDayKey(monday);
   }
 
+  function getMonthKey(dateObj) {
+    const d = dateObj ? new Date(dateObj) : new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+  }
+
+  function getNextDayResetMs(dateObj) {
+    const d = dateObj ? new Date(dateObj) : new Date();
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 0, 0).getTime();
+  }
+
   function getNextWeekResetMs(dateObj) {
     const d = dateObj ? new Date(dateObj) : new Date();
     const day = d.getDay();
     const daysToNextMon = day === 0 ? 1 : 8 - day;
     const nextMon = new Date(d.getFullYear(), d.getMonth(), d.getDate() + daysToNextMon, 0, 0, 0, 0);
     return nextMon.getTime();
+  }
+
+  function getNextMonthResetMs(dateObj) {
+    const d = dateObj ? new Date(dateObj) : new Date();
+    return new Date(d.getFullYear(), d.getMonth() + 1, 1, 0, 0, 0, 0).getTime();
   }
 
   function readLocalLeaderboardRaw() {
@@ -467,9 +482,15 @@
   }
 
   function aggregateLeaderboard(rows, period, nowDate) {
+    const p = period === 'today' ? 'today' : period === 'month' ? 'month' : 'week';
     const dayKey = getDayKey(nowDate);
     const weekKey = getWeekKey(nowDate);
-    const filtered = rows.filter((r) => (period === 'today' ? r.dayKey === dayKey : r.weekKey === weekKey));
+    const monthKey = getMonthKey(nowDate);
+    const filtered = rows.filter((r) => {
+      if (p === 'today') return r.dayKey === dayKey;
+      if (p === 'month') return (r.monthKey || String(r.dayKey || '').slice(0, 7)) === monthKey;
+      return r.weekKey === weekKey;
+    });
 
     const bestDmgByAcc = new Map();
     const bestTimeByAcc = new Map();
@@ -495,10 +516,13 @@
       .slice(0, 20);
 
     return {
-      period: period === 'today' ? 'today' : 'week',
+      period: p,
       dayKey,
       weekKey,
+      monthKey,
+      nextDayResetMs: getNextDayResetMs(nowDate),
       nextResetMs: getNextWeekResetMs(nowDate),
+      nextMonthResetMs: getNextMonthResetMs(nowDate),
       topDamage,
       topTime,
     };
@@ -508,8 +532,11 @@
     const d = nowDate ? new Date(nowDate) : new Date();
     const dayKey = getDayKey(d);
     const weekKey = getWeekKey(d);
-    // 每週重新結算：自動清除非本週紀錄
-    const list = readLocalLeaderboardRaw().filter((r) => r && r.weekKey === weekKey);
+    const monthKey = getMonthKey(d);
+    // 保留本週與本月紀錄（跨月週兩者皆保留）
+    const list = readLocalLeaderboardRaw().filter(
+      (r) => r && (r.weekKey === weekKey || (r.monthKey || String(r.dayKey || '').slice(0, 7)) === monthKey)
+    );
     list.push({
       account: String(entry.account || 'guest'),
       displayName: String(entry.displayName || '訪客'),
@@ -518,17 +545,21 @@
       playTime: Math.max(0, Math.floor(Number(entry.playTime) || 0)),
       dayKey,
       weekKey,
+      monthKey,
       createdAt: d.getTime(),
     });
-    // 保留最近 400 筆避免無限膨脹
-    writeLocalLeaderboardRaw(list.slice(-400));
+    // 保留最近 1000 筆避免無限膨脹
+    writeLocalLeaderboardRaw(list.slice(-1000));
     return getLeaderboard('week', d);
   }
 
   function getLeaderboard(period, nowDate) {
     const d = nowDate ? new Date(nowDate) : new Date();
     const weekKey = getWeekKey(d);
-    const currentRows = readLocalLeaderboardRaw().filter((r) => r && r.weekKey === weekKey);
+    const monthKey = getMonthKey(d);
+    const currentRows = readLocalLeaderboardRaw().filter(
+      (r) => r && (r.weekKey === weekKey || (r.monthKey || String(r.dayKey || '').slice(0, 7)) === monthKey)
+    );
     writeLocalLeaderboardRaw(currentRows);
     return aggregateLeaderboard(currentRows, period, d);
   }
@@ -947,7 +978,10 @@
     recordRunResult,
     getDayKey,
     getWeekKey,
+    getMonthKey,
+    getNextDayResetMs,
     getNextWeekResetMs,
+    getNextMonthResetMs,
     recordLeaderboardRun,
     getLeaderboard,
     clearLeaderboard,

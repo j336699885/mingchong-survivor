@@ -10,16 +10,16 @@
   <meta property="og:description" content="28 位鳴蟲與江湖蟀王夥伴、14 種招式與金色大合奏進化、鳴蟲發聲圖鑑與鈴蟲氣溫計，點開就能直接玩！" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2312362b'/%3E%3Ccircle cx='32' cy='34' r='18' fill='%23ffd166' stroke='%23173b2e' stroke-width='3'/%3E%3Ctext x='32' y='42' font-size='26' text-anchor='middle'%3E%E2%99%AA%3C/text%3E%3C/svg%3E" />
   <title>鳴蟲倖存者：夏夜大合奏</title>
-  <link rel="stylesheet" href="css/style.css?v=20261227h" />
-  <script defer src="js/data.js?v=20261227h"></script>
-  <script defer src="js/storage.js?v=20261227h"></script>
-  <script defer src="js/cloud-config.js?v=20261227h"></script>
-  <script defer src="js/auth.js?v=20261227h"></script>
-  <script defer src="js/audio.js?v=20261227h"></script>
-  <script defer src="js/sprites.js?v=20261227h"></script>
-  <script defer src="js/engine.js?v=20261227h"></script>
-  <script defer src="js/ui.js?v=20261227h"></script>
-  <script defer src="js/main.js?v=20261227h"></script>
+  <link rel="stylesheet" href="css/style.css?v=20261227i" />
+  <script defer src="js/data.js?v=20261227i"></script>
+  <script defer src="js/storage.js?v=20261227i"></script>
+  <script defer src="js/cloud-config.js?v=20261227i"></script>
+  <script defer src="js/auth.js?v=20261227i"></script>
+  <script defer src="js/audio.js?v=20261227i"></script>
+  <script defer src="js/sprites.js?v=20261227i"></script>
+  <script defer src="js/engine.js?v=20261227i"></script>
+  <script defer src="js/ui.js?v=20261227i"></script>
+  <script defer src="js/main.js?v=20261227i"></script>
 </head>
 <body>
   <canvas id="game-canvas" aria-label="鳴蟲倖存者遊戲畫面"></canvas>
@@ -101,7 +101,7 @@
           </button>
           <button type="button" class="menu-tile" id="btn-open-leaderboard">
             <b>🏆 夏夜排行榜</b>
-            <small>本日／本週傷害與最長存活</small>
+            <small>本日／本週／本月傷害與最長存活</small>
           </button>
         </div>
 
@@ -419,6 +419,7 @@
         <div id="lb-tabs" class="dex-tabs" style="margin:0">
           <button type="button" class="dex-tab active" data-period="today">📅 本日榜</button>
           <button type="button" class="dex-tab" data-period="week">🗓️ 本週榜</button>
+          <button type="button" class="dex-tab" data-period="month">📆 本月榜</button>
         </div>
         <div class="lb-meta">
           <span id="lb-source-badge" class="sync-pill local">💾 本機排行</span>

@@ -55,11 +55,26 @@ export function getWeekKey(dateObj = new Date()) {
   return getDayKey(mon);
 }
 
+export function getMonthKey(dateObj = new Date()) {
+  const d = new Date(dateObj);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+}
+
+export function getNextDayResetMs(dateObj = new Date()) {
+  const d = new Date(dateObj);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 0, 0).getTime();
+}
+
 export function getNextWeekResetMs(dateObj = new Date()) {
   const d = new Date(dateObj);
   const day = d.getDay();
   const daysToNextMon = day === 0 ? 1 : 8 - day;
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + daysToNextMon, 0, 0, 0, 0).getTime();
+}
+
+export function getNextMonthResetMs(dateObj = new Date()) {
+  const d = new Date(dateObj);
+  return new Date(d.getFullYear(), d.getMonth() + 1, 1, 0, 0, 0, 0).getTime();
 }
 
 function parseCookies(header) {
@@ -236,12 +251,19 @@ export function createAppServer(customConfig) {
         return sendJson(res, 200, { ok: true, updatedAt: saved.updatedAt });
       }
 
-      // 排行榜查詢（本日 / 本週，每週一 00:00 自動重新結算）
+      // 排行榜查詢（本日 / 本週 / 本月）
       if (pathname === '/api/leaderboard' && req.method === 'GET') {
-        const period = url.searchParams.get('period') === 'today' ? 'today' : 'week';
+        const rawPeriod = url.searchParams.get('period');
+        const period = rawPeriod === 'today' ? 'today' : rawPeriod === 'month' ? 'month' : 'week';
         const now = new Date();
-        const data = db.getLeaderboard(period, getDayKey(now), getWeekKey(now));
-        return sendJson(res, 200, { ok: true, ...data, nextResetMs: getNextWeekResetMs(now) });
+        const data = db.getLeaderboard(period, getDayKey(now), getWeekKey(now), getMonthKey(now));
+        return sendJson(res, 200, {
+          ok: true,
+          ...data,
+          nextDayResetMs: getNextDayResetMs(now),
+          nextResetMs: getNextWeekResetMs(now),
+          nextMonthResetMs: getNextMonthResetMs(now),
+        });
       }
 
       // 排行榜提交（單輪遊戲結束時自動記錄）
@@ -263,10 +285,17 @@ export function createAppServer(customConfig) {
           playTime: Math.max(0, Math.floor(Number(parsed && parsed.playTime) || 0)),
           dayKey: getDayKey(now),
           weekKey: getWeekKey(now),
+          monthKey: getMonthKey(now),
           createdAt: now.getTime(),
         });
-        const data = db.getLeaderboard('week', getDayKey(now), getWeekKey(now));
-        return sendJson(res, 200, { ok: true, ...data, nextResetMs: getNextWeekResetMs(now) });
+        const data = db.getLeaderboard('week', getDayKey(now), getWeekKey(now), getMonthKey(now));
+        return sendJson(res, 200, {
+          ok: true,
+          ...data,
+          nextDayResetMs: getNextDayResetMs(now),
+          nextResetMs: getNextWeekResetMs(now),
+          nextMonthResetMs: getNextMonthResetMs(now),
+        });
       }
 
       // 靜態檔案

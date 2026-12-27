@@ -92,12 +92,15 @@ export function createDb(dbPath) {
     INSERT INTO leaderboard_runs (account, display_name, insect_id, boss_damage, play_time, day_key, week_key, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  const stmtPurgeOldLb = db.prepare('DELETE FROM leaderboard_runs WHERE week_key != ?');
+  const stmtPurgeOldLb = db.prepare('DELETE FROM leaderboard_runs WHERE week_key != ? AND substr(day_key, 1, 7) != ?');
   const stmtGetLbByDay = db.prepare(
     'SELECT account, display_name, insect_id, boss_damage, play_time, day_key, week_key, created_at FROM leaderboard_runs WHERE day_key = ?'
   );
   const stmtGetLbByWeek = db.prepare(
     'SELECT account, display_name, insect_id, boss_damage, play_time, day_key, week_key, created_at FROM leaderboard_runs WHERE week_key = ?'
+  );
+  const stmtGetLbByMonth = db.prepare(
+    'SELECT account, display_name, insect_id, boss_damage, play_time, day_key, week_key, created_at FROM leaderboard_runs WHERE substr(day_key, 1, 7) = ?'
   );
 
   function formatUser(row) {
@@ -166,7 +169,8 @@ export function createDb(dbPath) {
     },
 
     insertLeaderboardRun(entry) {
-      stmtPurgeOldLb.run(entry.weekKey);
+      const mKey = entry.monthKey || String(entry.dayKey || '').slice(0, 7);
+      stmtPurgeOldLb.run(entry.weekKey, mKey);
       stmtInsertLb.run(
         String(entry.account || 'guest'),
         String(entry.displayName || '訪客'),
@@ -179,11 +183,15 @@ export function createDb(dbPath) {
       );
     },
 
-    getLeaderboard(period, dayKey, weekKey) {
-      stmtPurgeOldLb.run(weekKey);
-      const rows = period === 'today'
+    getLeaderboard(period, dayKey, weekKey, monthKey) {
+      const p = period === 'today' ? 'today' : period === 'month' ? 'month' : 'week';
+      const mKey = monthKey || String(dayKey || '').slice(0, 7);
+      stmtPurgeOldLb.run(weekKey, mKey);
+      const rows = p === 'today'
         ? stmtGetLbByDay.all(dayKey)
-        : stmtGetLbByWeek.all(weekKey);
+        : p === 'month'
+          ? stmtGetLbByMonth.all(mKey)
+          : stmtGetLbByWeek.all(weekKey);
 
       const bestDmg = new Map();
       const bestTime = new Map();
@@ -217,7 +225,7 @@ export function createDb(dbPath) {
         .sort((a, b) => b.playTime - a.playTime || b.bossDamage - a.bossDamage)
         .slice(0, 20);
 
-      return { period: period === 'today' ? 'today' : 'week', dayKey, weekKey, topDamage, topTime };
+      return { period: p, dayKey, weekKey, monthKey: mKey, topDamage, topTime };
     },
 
     close() {

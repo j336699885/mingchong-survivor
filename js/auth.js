@@ -607,7 +607,7 @@
   }
 
   async function fetchLeaderboard(period) {
-    const p = period === 'today' ? 'today' : 'week';
+    const p = period === 'today' ? 'today' : period === 'month' ? 'month' : 'week';
     if (mode === 'gas') {
       const gasUrl = getGasUrl();
       if (gasUrl && typeof root.fetch === 'function') {

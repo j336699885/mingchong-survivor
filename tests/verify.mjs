@@ -511,9 +511,10 @@ test('排行榜本日/本週統計、同帳號取最佳與每週一自動重新�
   const S = sb.MCS.Storage;
   S.clearLeaderboard();
 
-  const lastWeek = new Date(2026, 11, 20, 20, 0, 0); // 上週日
+  const lastWeek = new Date(2026, 11, 20, 20, 0, 0); // 上週日（同一月 2026-12）
   const mon = new Date(2026, 11, 21, 10, 0, 0);      // 本週一
   const tue = new Date(2026, 11, 22, 15, 0, 0);      // 本週二
+  const nextMonth = new Date(2027, 0, 5, 10, 0, 0);  // 次月 2027-01
 
   S.recordLeaderboardRun({ account: '50101', displayName: '五年 1 班 1 號', insectId: 'cicada', bossDamage: 99999, playTime: 900 }, lastWeek);
   // 本週一：50101 兩次成績，只取最佳
@@ -527,12 +528,22 @@ test('排行榜本日/本週統計、同帳號取最佳與每週一自動重新�
   assert.equal(todayTue.topDamage[0].account, '50102');
 
   const weekTue = S.getLeaderboard('week', tue);
-  assert.equal(weekTue.topDamage.length, 2, '上週日紀錄應已在跨週一時清除');
+  assert.equal(weekTue.topDamage.length, 2, '上週日紀錄應已在跨週一時排出本週榜');
   assert.equal(weekTue.topDamage[0].account, '50101');
-  assert.equal(weekTue.topDamage[0].bossDamage, 25000, '同帳號應取最高傷害');
+  assert.equal(weekTue.topDamage[0].bossDamage, 25000, '本週榜同帳號應取最高傷害');
   assert.equal(weekTue.topTime[0].account, '50102');
   assert.equal(weekTue.topTime[0].playTime, 680, '時間榜應以單次最長遊玩時間排序');
   assert.equal(weekTue.topTime[1].playTime, 610, '50101 時間榜應取最佳 610 秒');
+
+  const monthTue = S.getLeaderboard('month', tue);
+  assert.equal(monthTue.monthKey, '2026-12');
+  assert.equal(monthTue.topDamage[0].account, '50101');
+  assert.equal(monthTue.topDamage[0].bossDamage, 99999, '本月榜應保留同月上一週的最高傷害紀錄');
+  assert.equal(monthTue.topTime[0].playTime, 900, '本月榜應保留同月上一週的最長遊玩時間紀錄');
+  assert.ok(S.getNextMonthResetMs(tue) > tue.getTime(), '次月重置時間應大於當下');
+
+  const monthNext = S.getLeaderboard('month', nextMonth);
+  assert.equal(monthNext.topDamage.length, 0, '跨月後本月榜應重新計算');
 });
 
 await testAsync('Google Apps Script 跨裝置模式（CORS 無預檢、雲端存檔與排行榜 fallback）', async () => {

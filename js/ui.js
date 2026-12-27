@@ -1145,12 +1145,18 @@
       }).join('');
     }
 
-    // 排行榜（本日 / 本週・每週一 00:00 自動重新結算）
-    function formatResetCountdown(nextResetMs) {
+    // 排行榜（本日 / 本週 / 本月）
+    function formatResetCountdown(nextResetMs, period) {
       const diff = Math.max(0, nextResetMs - Date.now());
       const days = Math.floor(diff / 86400000);
       const hrs = Math.floor((diff % 86400000) / 3600000);
       const mins = Math.floor((diff % 3600000) / 60000);
+      if (period === 'today') {
+        return '下次每日 00:00 重置：' + hrs + ' 時 ' + mins + ' 分後';
+      }
+      if (period === 'month') {
+        return '下次每月 1 日重置：' + days + ' 天 ' + hrs + ' 時 ' + mins + ' 分後';
+      }
       return '下次每週一重置：' + days + ' 天 ' + hrs + ' 時 ' + mins + ' 分後';
     }
 
@@ -1217,7 +1223,16 @@
         $('lb-guest-hint').classList.toggle('hidden', Boolean(st.authenticated && st.user));
       }
       const myAccount = st.authenticated && st.user ? st.user.account : 'guest';
-      $('lb-reset-info').textContent = formatResetCountdown(data.nextResetMs || MCS.Storage.getNextWeekResetMs());
+      if (lbPeriod === 'month' && data.source === 'cloud' && data.period !== 'month') {
+        $('lb-reset-info').textContent = '⚠️ 請先更新部署新版 Apps Script 啟用雲端本月榜（暫顯示本週榜）';
+      } else {
+        const resetMs = lbPeriod === 'today'
+          ? (data.nextDayResetMs || MCS.Storage.getNextDayResetMs())
+          : lbPeriod === 'month'
+            ? (data.nextMonthResetMs || MCS.Storage.getNextMonthResetMs())
+            : (data.nextResetMs || MCS.Storage.getNextWeekResetMs());
+        $('lb-reset-info').textContent = formatResetCountdown(resetMs, lbPeriod);
+      }
       renderLbList($('lb-damage-list'), data.topDamage, (r) => r.bossDamage.toLocaleString() + ' 傷', myAccount);
       renderLbList($('lb-time-list'), data.topTime, (r) => formatTime(r.playTime), myAccount);
     }
