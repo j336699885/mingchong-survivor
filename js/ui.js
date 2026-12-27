@@ -39,6 +39,7 @@
     let vaultFilterRarity = 'all';
     let lbPeriod = 'today';
     let lbReqId = 0;
+    let pendingLbSubmit = null;
     let waveBuf = new Uint8Array(128);
     let menuAnimId = null;
     let bossBannerTimer = null;
@@ -854,16 +855,16 @@
         autoBtn.disabled = !st.unlockedInsects.includes(vaultCharId);
       }
 
-      // 填充篩選角色與部位下拉
+      // 填充篩選角色與部位下拉（已填充則不重設 DOM）
       const insFilterSel = $('vault-filter-insect');
-      if (insFilterSel) {
+      if (insFilterSel && insFilterSel.options.length === 0) {
         const opts = ['<option value="all">全部角色</option>', '<option value="selected">僅看目前配裝角色</option>'];
         for (const ins of D.INSECTS) {
           opts.push('<option value="' + ins.id + '">' + escapeHtml(ins.name) + '</option>');
         }
         insFilterSel.innerHTML = opts.join('');
-        insFilterSel.value = vaultFilterInsect;
       }
+      if (insFilterSel) insFilterSel.value = vaultFilterInsect;
       const slotFilterSel = $('vault-filter-slot');
       if (slotFilterSel && slotFilterSel.options.length === 0) {
         slotFilterSel.innerHTML = ['<option value="all">全部部位</option>']
@@ -918,6 +919,7 @@
       $('vault-count-label').textContent = '顯示 ' + items.length + ' / 共 ' + st.equipmentInventory.length + ' 件（上限 ' + D.EQUIP_MAX_INVENTORY + '）';
 
       const grid = $('vault-grid');
+      const prevScrollTop = grid ? grid.scrollTop : 0;
       if (items.length === 0) {
         grid.innerHTML = '<p class="muted" style="grid-column:1/-1;text-align:center;margin:20px 0">找不到符合條件的裝備，快去「夏夜扭蛋屋 → 專屬武具＆護甲池」抽取吧！</p>';
         return;
@@ -1038,6 +1040,8 @@
           doDismantle(uid);
         });
       });
+
+      if (grid) grid.scrollTop = prevScrollTop;
     }
 
     // 成就清單
@@ -1177,6 +1181,12 @@
         badgeEl.textContent = '☁️ 讀取中…';
         badgeEl.className = 'sync-pill saving';
       }
+      if (pendingLbSubmit) {
+        const sub = pendingLbSubmit;
+        pendingLbSubmit = null;
+        await sub;
+        if (myReq !== lbReqId) return;
+      }
       const data = MCS.Auth && MCS.Auth.fetchLeaderboard
         ? await MCS.Auth.fetchLeaderboard(lbPeriod)
         : Object.assign({}, MCS.Storage.getLeaderboard(lbPeriod), { source: 'local' });
@@ -1191,6 +1201,9 @@
         }
       }
       const st = MCS.Auth ? MCS.Auth.getStatus() : { authenticated: false, user: null };
+      if ($('lb-guest-hint')) {
+        $('lb-guest-hint').classList.toggle('hidden', Boolean(st.authenticated && st.user));
+      }
       const myAccount = st.authenticated && st.user ? st.user.account : 'guest';
       $('lb-reset-info').textContent = formatResetCountdown(data.nextResetMs || MCS.Storage.getNextWeekResetMs());
       renderLbList($('lb-damage-list'), data.topDamage, (r) => r.bossDamage.toLocaleString() + ' 傷', myAccount);
@@ -1216,7 +1229,7 @@
     function showResult(summary) {
       const newlyClaimable = MCS.Storage.recordRunResult(summary);
       if (MCS.Auth && MCS.Auth.submitLeaderboard) {
-        MCS.Auth.submitLeaderboard(summary);
+        pendingLbSubmit = Promise.resolve(MCS.Auth.submitLeaderboard(summary)).catch(() => null);
       }
       if (summary.finalBossSpawned || summary.finalBossDamage > 0) {
         $('result-title').textContent = '⚡ 最終 BOSS 挑戰結算';
@@ -1665,8 +1678,11 @@
       $('btn-pause-restart').addEventListener('click', () => {
         MCS.Audio.playClick();
         const prev = engine.finishRunEarly();
-        if (prev && (prev.coins > 0 || prev.kills > 0)) {
+        if (prev && (prev.coins > 0 || prev.kills > 0 || prev.time > 0)) {
           MCS.Storage.recordRunResult(prev);
+          if (MCS.Auth && MCS.Auth.submitLeaderboard) {
+            pendingLbSubmit = Promise.resolve(MCS.Auth.submitLeaderboard(prev)).catch(() => null);
+          }
           showToast('已結算上一輪 +' + prev.coins + ' 金音幣！');
         }
         const st = MCS.Storage.get();
@@ -1702,8 +1718,12 @@
         showScreen('menu');
       });
 
-      // 鍵盤快捷鍵（1/2/3 選卡、R 重骰、Esc/P 暫停）
+      // 鍵盤快捷鍵（1/2/3 選卡、R 重骰、Esc 關閉彈窗、Esc/P 暫停）
       root.addEventListener('keydown', (e) => {
+        const tag = (e.target && e.target.tagName ? String(e.target.tagName) : '').toUpperCase();
+        const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+        if (isTyping && e.code !== 'Escape') return;
+
         if (!$('scr-levelup').classList.contains('hidden')) {
           if (e.key === '1' || e.key === '2' || e.key === '3') {
             const idx = Number(e.key) - 1;
@@ -1717,9 +1737,12 @@
           }
           return;
         }
-        if (e.code === 'Escape' || e.code === 'KeyP') {
+        if (e.code === 'Escape' || (e.code === 'KeyP' && !isTyping)) {
           if (!$('scr-confirm').classList.contains('hidden')) {
             closeConfirmModal();
+          } else if (!$('scr-login').classList.contains('hidden')) {
+            $('scr-login').classList.add('hidden');
+            refreshMenu();
           } else if (!$('scr-vault').classList.contains('hidden')) {
             $('scr-vault').classList.add('hidden');
             refreshMenu();
@@ -1728,6 +1751,18 @@
             refreshMenu();
           } else if (!$('scr-recipes').classList.contains('hidden')) {
             $('btn-recipes-close').click();
+          } else if (!$('scr-bugdex').classList.contains('hidden')) {
+            $('scr-bugdex').classList.add('hidden');
+            refreshMenu();
+          } else if (!$('scr-upgrades').classList.contains('hidden')) {
+            $('scr-upgrades').classList.add('hidden');
+            refreshMenu();
+          } else if (!$('scr-gacha').classList.contains('hidden')) {
+            $('scr-gacha').classList.add('hidden');
+            refreshMenu();
+          } else if (!$('scr-achievements').classList.contains('hidden')) {
+            $('scr-achievements').classList.add('hidden');
+            refreshMenu();
           } else if (!$('scr-pause').classList.contains('hidden')) {
             $('btn-resume').click();
           } else if ($('scr-menu').classList.contains('hidden') && $('scr-result').classList.contains('hidden') && $('scr-chest').classList.contains('hidden')) {

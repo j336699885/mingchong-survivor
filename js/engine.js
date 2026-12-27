@@ -358,6 +358,17 @@
       return false;
     }
 
+    function pickNextActiveBoss() {
+      if (!state) return null;
+      let fallback = null;
+      for (const e of state.enemies) {
+        if (!e.isBoss || e.dead) continue;
+        if (e.unbeatable) return e;
+        if (!fallback) fallback = e;
+      }
+      return fallback;
+    }
+
     function killEnemy(enemy) {
       if (enemy.dead) return;
       enemy.dead = true;
@@ -394,7 +405,7 @@
         state.bossesDefeated += 1;
         state.screenShake = 0.45;
         if (state.activeBoss && state.activeBoss.uid === enemy.uid) {
-          state.activeBoss = null;
+          state.activeBoss = pickNextActiveBoss();
         }
         // 擊敗 5:00 巨蟾王記錄成就進度，但不中斷遊戲，持續推進至 10:00 最終 BOSS 挑戰！
         if (enemy.id === 'toad_king_boss') {
@@ -1715,6 +1726,9 @@
 
     function emitHud() {
       if (!state) return;
+      if (!state.activeBoss || state.activeBoss.dead) {
+        state.activeBoss = pickNextActiveBoss();
+      }
       const wave = MCS.Data.getWaveAt(state.elapsed);
       onHud({
         elapsed: state.elapsed,

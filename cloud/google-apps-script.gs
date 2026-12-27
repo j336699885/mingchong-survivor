@@ -21,7 +21,7 @@ var SHEET_SAVES = '帳號存檔';
 var DEFAULT_PASSWORD = '0000';
 var ACCOUNT_RE = /^[1-9](?:0[1-9]|[1-9]\d)(?:0[1-9]|[1-9]\d)$/;
 var GRADE_LABELS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
-var MAX_SAVE_JSON_LEN = 120000;
+var MAX_SAVE_JSON_LEN = 48000;
 
 var LB_HEADERS = [
   '時間',

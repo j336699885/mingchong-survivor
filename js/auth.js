@@ -19,6 +19,7 @@
   let queuedSnapshot = null;
   let inFlight = null;
   let lastPullAt = 0;
+  let lastBeaconAt = 0;
   const listeners = new Set();
 
   function markDirty(account) {
@@ -419,7 +420,10 @@
             gasUrl,
             new Blob([gasPayload], { type: 'text/plain;charset=utf-8' })
           );
-          if (sent) return;
+          if (sent) {
+            lastBeaconAt = Date.now();
+            return;
+          }
         } catch (_) {}
       }
     }
@@ -441,6 +445,9 @@
 
   async function syncFromCloud(force) {
     if (!isCloudSyncActive()) return false;
+    if (!force && lastBeaconAt && Date.now() - lastBeaconAt < 5000) {
+      return syncState === 'saved';
+    }
     if (pendingSnapshot || queuedSnapshot || inFlight) {
       await flushCloudSave();
     }
@@ -468,6 +475,17 @@
         ok: false,
         error: '密碼錯誤（統一密碼為 0000）',
       };
+    }
+
+    // 切換帳號前先把舊帳號待送存檔送完並清掉佇列，避免舊資料寫進新帳號
+    if (isAuthenticated() && user.account !== account) {
+      await flushCloudSave();
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      pendingSnapshot = null;
+      queuedSnapshot = null;
     }
 
     if (mode === 'server') {
@@ -516,6 +534,12 @@
 
   async function logout() {
     await flushCloudSave();
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    pendingSnapshot = null;
+    queuedSnapshot = null;
     if (mode === 'server') {
       try {
         await root.fetch('/api/auth/logout', {

@@ -1538,7 +1538,7 @@
     { id: 'beat_hornet', name: '擊退巡邏長', desc: '擊敗 3:00 中 Boss 虎頭蜂巡邏長', reward: 80, check: (s) => s.bossesDefeated >= 1, progress: (s) => [Math.min(1, s.bossesDefeated), 1] },
     { id: 'clear_concert', name: '夏夜大合奏冠軍', desc: '擊敗暗夜噪音巨蟾王並通關 5 分鐘', reward: 180, check: (s) => s.clears >= 1, progress: (s) => [Math.min(1, s.clears), 1] },
     { id: 'listen_5', name: '小小昆蟲聲學家', desc: '在圖鑑中試聽 5 種不同鳴蟲的叫聲', reward: 70, check: (s) => s.listenedInsects.length >= 5, progress: (s) => [Math.min(5, s.listenedInsects.length), 5] },
-    { id: 'listen_all', name: '耳朵裡的百科全書', desc: '試聽全部 8 種鳴蟲的叫聲', reward: 120, check: (s) => s.listenedInsects.length >= 8, progress: (s) => [Math.min(8, s.listenedInsects.length), 8] },
+    { id: 'listen_all', name: '耳朵裡的百科全書', desc: '在圖鑑中試聽 8 種不同鳴蟲與蟀王的叫聲', reward: 120, check: (s) => s.listenedInsects.length >= 8, progress: (s) => [Math.min(8, s.listenedInsects.length), 8] },
     { id: 'collect_all', name: '全員到齊大樂團', desc: '解鎖 15 位以上鳴蟲與蟀王夥伴', reward: 160, check: (s) => s.unlockedInsects.length >= 15, progress: (s) => [Math.min(15, s.unlockedInsects.length), 15] },
     { id: 'gacha_5', name: '扭蛋小幸運', desc: '在夏夜扭蛋屋扭滿 5 次', reward: 60, check: (s) => s.gachaPulls >= 5, progress: (s) => [Math.min(5, s.gachaPulls), 5] },
   ];
@@ -1577,7 +1577,7 @@
   ];
 
   const EQUIP_MAX_LEVEL = 10;
-  const EQUIP_MAX_INVENTORY = 300;
+  const EQUIP_MAX_INVENTORY = 200;
   const EQUIP_GACHA_SINGLE_COST = 60;
   const EQUIP_GACHA_MULTI_COST = 270;
   const EQUIP_GACHA_PITY_THRESHOLD = 5;

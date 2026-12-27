@@ -979,6 +979,99 @@ test('BOSS 所在方向提示（畫面外邊緣夾取、距離、方向角與渲
   engine.render();
 });
 
+await testAsync('風險修復回歸測試：試算表存檔上限、多 Boss 血條接手、切帳號防污染與 Beacon 保護', async () => {
+  // 1. 收藏庫上限 200 件序列化後必須小於 Google 試算表 48,000 字元上限
+  const sb1 = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/engine.js']);
+  const D = sb1.MCS.Data;
+  assert.equal(D.EQUIP_MAX_INVENTORY, 200);
+  sb1.MCS.Storage.reset();
+  const fullSave = sb1.MCS.Storage.get();
+  fullSave.equipmentInventory = Array.from({ length: 200 }, (_, i) => ({
+    uid: 'eq_' + (i + 1),
+    insectId: D.INSECTS[i % D.INSECTS.length].id,
+    slot: D.EQUIP_SLOTS[i % D.EQUIP_SLOTS.length].id,
+    rarity: 'UR',
+    level: 10,
+    obtainedAt: 1798380000000 + i,
+  }));
+  const jsonLen = JSON.stringify(fullSave).length;
+  assert.ok(jsonLen < 48000, `滿 200 件裝備存檔 JSON 應 < 48000 字元，目前 ${jsonLen}`);
+
+  // 2. 多隻 Boss 同時存活時，擊殺其中一隻應自動接手血條並優先最終 BOSS
+  let lastHud = null;
+  const eng = sb1.MCS.Engine.createEngine({ onHud: (h) => { lastHud = h; } });
+  eng.startRun('cicada', 'normal');
+  const st = eng.getState();
+  const beetle = eng.spawnEnemy('beetle_boss', false, { x: 200, y: 0 });
+  const mantis = eng.spawnEnemy('mantis_boss', false, { x: -200, y: 0 });
+  beetle.dead = true;
+  eng.step(0.15);
+  assert.ok(lastHud && lastHud.boss && lastHud.boss.name.includes('螳螂'), '擊殺獨角仙王後血條應接手顯示螳螂');
+  const eternal = eng.spawnEnemy('eternal_boss', false, { x: 0, y: 200 });
+  mantis.dead = true;
+  eng.step(0.15);
+  assert.ok(lastHud && lastHud.boss && lastHud.boss.unbeatable === true, '最終 BOSS 存活時血條應優先顯示寂靜夜神');
+  assert.equal(eternal.dead, false);
+
+  // 3. 未登出直接切換帳號時，舊帳號延遲存檔不得污染新帳號；4. Beacon 後 5 秒內不自動重拉舊檔
+  const cloud = new Map();
+  let loadCalls = 0;
+  let beaconCalls = 0;
+  const store = new Map();
+  const sb2 = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/cloud-config.js', 'js/auth.js']);
+  sb2.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+  };
+  sb2.navigator = {
+    sendBeacon: () => {
+      beaconCalls += 1;
+      return true;
+    },
+  };
+  sb2.Blob = class MockBlob { constructor(parts, opts) { this.parts = parts; this.opts = opts; } };
+  sb2.location = { protocol: 'https:', hostname: 'j336699885.github.io' };
+  sb2.MCS.CLOUD_API_URL = 'https://script.google.com/macros/s/TEST_ID/exec';
+  sb2.fetch = async (url, opts = {}) => {
+    if (opts.method === 'POST') {
+      const body = JSON.parse(opts.body);
+      if (body.action === 'save_account') {
+        cloud.set(body.account, JSON.parse(JSON.stringify(body.save)));
+        return { ok: true, json: async () => ({ ok: true }) };
+      }
+    }
+    if (String(url).includes('action=load_save')) {
+      loadCalls += 1;
+      const m = String(url).match(/account=([^&]+)/);
+      const acc = m ? decodeURIComponent(m[1]) : '';
+      return { ok: true, json: async () => ({ ok: true, save: cloud.get(acc) || null }) };
+    }
+    return { ok: false, json: async () => ({ ok: false }) };
+  };
+
+  await sb2.MCS.Auth.init();
+  await sb2.MCS.Auth.loginWithCredentials('50101', '0000');
+  sb2.MCS.Storage.get().coins = 777;
+  sb2.MCS.Storage.save(); // 觸發延遲 400ms 排程寫入（尚未立即送出）
+
+  // 不經登出直接切到 50102
+  await sb2.MCS.Auth.loginWithCredentials('50102', '0000');
+  assert.equal(cloud.get('50101').coins, 777, '切換帳號前應先將 50101 的待送存檔補寫完成');
+  assert.equal(sb2.MCS.Storage.get().coins, 120, '50102 不應被 50101 延遲存檔污染');
+
+  // Beacon 送出後 5 秒內，非強制 syncFromCloud(false) 不應觸發 load_save；強制 syncFromCloud(true) 仍會拉取
+  sb2.MCS.Storage.get().coins = 555;
+  sb2.MCS.Storage.save();
+  await sb2.MCS.Auth.flushCloudSave({ beacon: true });
+  assert.equal(beaconCalls, 1);
+  const loadsBefore = loadCalls;
+  await sb2.MCS.Auth.syncFromCloud(false);
+  assert.equal(loadCalls, loadsBefore, 'Beacon 後 5 秒內非強制同步不應覆蓋回舊雲端檔');
+  await sb2.MCS.Auth.syncFromCloud(true);
+  assert.equal(loadCalls, loadsBefore + 1, '手動強制同步應正常拉取雲端檔');
+});
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n結果：${results.length - failed.length}/${results.length} 通過`);
 if (failed.length > 0) process.exit(1);
