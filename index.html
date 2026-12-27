@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="css/style.css" />
   <script defer src="js/data.js"></script>
   <script defer src="js/storage.js"></script>
+  <script defer src="js/cloud-config.js"></script>
   <script defer src="js/auth.js"></script>
   <script defer src="js/audio.js"></script>
   <script defer src="js/sprites.js"></script>
@@ -360,7 +361,11 @@
           <button type="button" class="dex-tab active" data-period="today">📅 本日榜</button>
           <button type="button" class="dex-tab" data-period="week">🗓️ 本週榜</button>
         </div>
-        <div id="lb-reset-info" class="lb-reset-info">每週一 00:00 自動重新結算</div>
+        <div class="lb-meta">
+          <span id="lb-source-badge" class="sync-pill local">💾 本機排行</span>
+          <div id="lb-reset-info" class="lb-reset-info">每週一 00:00 自動重新結算</div>
+          <button type="button" class="btn small secondary" id="btn-lb-refresh">🔄 更新</button>
+        </div>
       </div>
       <div class="lb-grid">
         <div class="lb-panel">

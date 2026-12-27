@@ -1,0 +1,350 @@
+/**
+ * 鳴蟲倖存者：夏夜大合奏 — Google Sheets + Google Apps Script 跨裝置後端
+ *
+ * 使用步驟：
+ * 1. 建立一份新的 Google 試算表。
+ * 2. 點選上方選單「擴充功能」→「Apps Script」，將本檔案完整貼上並儲存。
+ * 3. 點選右上角「部署」→「新增部署作業」→ 類型選擇「網頁應用程式」。
+ *    - 執行身分：我（您的 Google 帳號）
+ *    - 誰可以存取：所有人（Anyone）
+ * 4. 複製產生的「網頁應用程式網址」（結尾為 /exec），
+ *    貼進專案的 js/cloud-config.js 內 MCS.CLOUD_API_URL 即可！
+ *
+ * 說明：
+ * - 程式會自動建立「排行榜紀錄」與「帳號存檔」兩個工作表，無須手動新增欄位。
+ * - 每週一 00:00（台灣時間 Asia/Taipei）自動依週次切換本週榜；歷史紀錄仍會保留在試算表中供老師查閱。
+ */
+
+var TZ = 'Asia/Taipei';
+var SHEET_LB = '排行榜紀錄';
+var SHEET_SAVES = '帳號存檔';
+var DEFAULT_PASSWORD = '0000';
+var ACCOUNT_RE = /^[1-9](?:0[1-9]|[1-9]\d)(?:0[1-9]|[1-9]\d)$/;
+var GRADE_LABELS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+var MAX_SAVE_JSON_LEN = 120000;
+
+var LB_HEADERS = [
+  '時間',
+  '帳號',
+  '顯示名稱',
+  '角色',
+  '對最終BOSS傷害',
+  '遊玩秒數',
+  '日期',
+  '週次',
+];
+
+var SAVE_HEADERS = [
+  '帳號',
+  '顯示名稱',
+  '存檔JSON',
+  '更新時間',
+];
+
+function jsonOut(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function validateAccount(raw) {
+  var acc = String(raw || '').trim();
+  return ACCOUNT_RE.test(acc) ? acc : null;
+}
+
+function formatDisplayName(account) {
+  var acc = validateAccount(account);
+  if (!acc) return '';
+  var grade = Number(acc.charAt(0));
+  var cls = Number(acc.slice(1, 3));
+  var seat = Number(acc.slice(3, 5));
+  return (GRADE_LABELS[grade] || grade) + '年 ' + cls + ' 班 ' + seat + ' 號';
+}
+
+function getDayKey(dateObj) {
+  return Utilities.formatDate(dateObj || new Date(), TZ, 'yyyy-MM-dd');
+}
+
+function getWeekKey(dateObj) {
+  var d = dateObj || new Date();
+  var isoDay = Number(Utilities.formatDate(d, TZ, 'u')); // 1=週一 ... 7=週日
+  var diffDays = isoDay - 1;
+  var parts = Utilities.formatDate(d, TZ, 'yyyy-MM-dd').split('-');
+  var y = Number(parts[0]);
+  var m = Number(parts[1]);
+  var day = Number(parts[2]);
+  var monUtc = new Date(Date.UTC(y, m - 1, day - diffDays, 12, 0, 0));
+  return Utilities.formatDate(monUtc, TZ, 'yyyy-MM-dd');
+}
+
+function getNextWeekResetMs(dateObj) {
+  var d = dateObj || new Date();
+  var isoDay = Number(Utilities.formatDate(d, TZ, 'u'));
+  var daysToNextMon = 8 - isoDay;
+  var parts = Utilities.formatDate(d, TZ, 'yyyy-MM-dd').split('-');
+  var y = Number(parts[0]);
+  var m = Number(parts[1]);
+  var day = Number(parts[2]);
+  // 台灣時間固定 UTC+8，無日光節約時間
+  return Date.UTC(y, m - 1, day + daysToNextMon, -8, 0, 0);
+}
+
+function normalizeSheetDateCell(val) {
+  if (!val) return '';
+  if (Object.prototype.toString.call(val) === '[object Date]') {
+    return Utilities.formatDate(val, TZ, 'yyyy-MM-dd');
+  }
+  return String(val).trim();
+}
+
+function ensureSheet(name, headers) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(headers);
+    sheet.setFrozenRows(1);
+    sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+  }
+  return sheet;
+}
+
+function readLeaderboardRows() {
+  var sheet = ensureSheet(SHEET_LB, LB_HEADERS);
+  var lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return [];
+  var values = sheet.getRange(2, 1, lastRow - 1, LB_HEADERS.length).getValues();
+  var rows = [];
+  for (var i = 0; i < values.length; i++) {
+    var row = values[i];
+    var account = String(row[1] || '').trim() || 'guest';
+    var displayName = String(row[2] || '').trim() || (account === 'guest' ? '訪客' : formatDisplayName(account) || account);
+    var insectId = String(row[3] || 'cicada').trim() || 'cicada';
+    var bossDamage = Math.max(0, Math.floor(Number(row[4]) || 0));
+    var playTime = Math.max(0, Math.floor(Number(row[5]) || 0));
+    var dayKey = normalizeSheetDateCell(row[6]);
+    var weekKey = normalizeSheetDateCell(row[7]);
+    rows.push({
+      account: account,
+      displayName: displayName,
+      insectId: insectId,
+      bossDamage: bossDamage,
+      playTime: playTime,
+      dayKey: dayKey,
+      weekKey: weekKey,
+    });
+  }
+  return rows;
+}
+
+function buildLeaderboardResponse(period, nowDate) {
+  var d = nowDate || new Date();
+  var p = period === 'today' ? 'today' : 'week';
+  var dayKey = getDayKey(d);
+  var weekKey = getWeekKey(d);
+  var rows = readLeaderboardRows();
+
+  var bestDmgByAcc = {};
+  var bestTimeByAcc = {};
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    var match = p === 'today' ? r.dayKey === dayKey : r.weekKey === weekKey;
+    if (!match) continue;
+    var key = r.account || 'guest';
+
+    var curD = bestDmgByAcc[key];
+    if (!curD || r.bossDamage > curD.bossDamage || (r.bossDamage === curD.bossDamage && r.playTime > curD.playTime)) {
+      bestDmgByAcc[key] = r;
+    }
+
+    var curT = bestTimeByAcc[key];
+    if (!curT || r.playTime > curT.playTime || (r.playTime === curT.playTime && r.bossDamage > curT.bossDamage)) {
+      bestTimeByAcc[key] = r;
+    }
+  }
+
+  var topDamage = Object.keys(bestDmgByAcc)
+    .map(function (k) { return bestDmgByAcc[k]; })
+    .filter(function (r) { return r.bossDamage > 0; })
+    .sort(function (a, b) { return (b.bossDamage - a.bossDamage) || (b.playTime - a.playTime); })
+    .slice(0, 20);
+
+  var topTime = Object.keys(bestTimeByAcc)
+    .map(function (k) { return bestTimeByAcc[k]; })
+    .filter(function (r) { return r.playTime > 0; })
+    .sort(function (a, b) { return (b.playTime - a.playTime) || (b.bossDamage - a.bossDamage); })
+    .slice(0, 20);
+
+  return {
+    ok: true,
+    source: 'cloud',
+    period: p,
+    dayKey: dayKey,
+    weekKey: weekKey,
+    nextResetMs: getNextWeekResetMs(d),
+    topDamage: topDamage,
+    topTime: topTime,
+  };
+}
+
+function findSaveRowIndex(sheet, account) {
+  var lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return -1;
+  var accounts = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  for (var i = 0; i < accounts.length; i++) {
+    if (String(accounts[i][0] || '').trim() === account) {
+      return i + 2; // 1-based sheet row
+    }
+  }
+  return -1;
+}
+
+function handleLoadSave(params) {
+  var account = validateAccount(params.account);
+  if (!account) {
+    return jsonOut({ ok: false, error: 'invalid_account' });
+  }
+  if (String(params.password || '').trim() !== DEFAULT_PASSWORD) {
+    return jsonOut({ ok: false, error: 'invalid_password' });
+  }
+  var sheet = ensureSheet(SHEET_SAVES, SAVE_HEADERS);
+  var rowIdx = findSaveRowIndex(sheet, account);
+  if (rowIdx === -1) {
+    return jsonOut({ ok: true, account: account, save: null, updatedAt: null });
+  }
+  var row = sheet.getRange(rowIdx, 1, 1, SAVE_HEADERS.length).getValues()[0];
+  var rawJson = String(row[2] || '').trim();
+  var parsed = null;
+  if (rawJson) {
+    try {
+      parsed = JSON.parse(rawJson);
+    } catch (_) {
+      parsed = null;
+    }
+  }
+  return jsonOut({
+    ok: true,
+    account: account,
+    save: parsed,
+    updatedAt: row[3] ? String(row[3]) : null,
+  });
+}
+
+function handleSubmitScore(body) {
+  var rawAcc = String(body.account || 'guest').trim();
+  var account = rawAcc === 'guest' ? 'guest' : (validateAccount(rawAcc) || 'guest');
+  var displayName = account === 'guest'
+    ? '訪客'
+    : (String(body.displayName || '').trim().slice(0, 32) || formatDisplayName(account));
+  var insectId = String(body.insectId || 'cicada').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'cicada';
+  var bossDamage = Math.max(0, Math.floor(Number(body.bossDamage) || 0));
+  var playTime = Math.max(0, Math.floor(Number(body.playTime) || 0));
+
+  var now = new Date();
+  var timeStr = Utilities.formatDate(now, TZ, 'yyyy-MM-dd HH:mm:ss');
+  var dayKey = getDayKey(now);
+  var weekKey = getWeekKey(now);
+
+  var sheet = ensureSheet(SHEET_LB, LB_HEADERS);
+  var nextRow = sheet.getLastRow() + 1;
+  // 先設定帳號、日期、週次欄為純文字格式，避免試算表吃掉前導零或轉成日期物件
+  sheet.getRange(nextRow, 2).setNumberFormat('@');
+  sheet.getRange(nextRow, 7).setNumberFormat('@');
+  sheet.getRange(nextRow, 8).setNumberFormat('@');
+  sheet.getRange(nextRow, 1, 1, LB_HEADERS.length).setValues([[
+    timeStr,
+    account,
+    displayName,
+    insectId,
+    bossDamage,
+    playTime,
+    dayKey,
+    weekKey,
+  ]]);
+
+  return jsonOut(buildLeaderboardResponse('week', now));
+}
+
+function handleSaveAccount(body) {
+  var account = validateAccount(body.account);
+  if (!account) {
+    return jsonOut({ ok: false, error: 'invalid_account' });
+  }
+  if (String(body.password || '').trim() !== DEFAULT_PASSWORD) {
+    return jsonOut({ ok: false, error: 'invalid_password' });
+  }
+  if (!body.save || typeof body.save !== 'object') {
+    return jsonOut({ ok: false, error: 'invalid_save' });
+  }
+  var jsonStr = JSON.stringify(body.save);
+  if (jsonStr.length > MAX_SAVE_JSON_LEN) {
+    return jsonOut({ ok: false, error: 'save_too_large' });
+  }
+
+  var displayName = String(body.displayName || '').trim().slice(0, 32) || formatDisplayName(account);
+  var updatedAt = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss');
+  var sheet = ensureSheet(SHEET_SAVES, SAVE_HEADERS);
+  var rowIdx = findSaveRowIndex(sheet, account);
+  if (rowIdx === -1) {
+    rowIdx = sheet.getLastRow() + 1;
+  }
+  sheet.getRange(rowIdx, 1).setNumberFormat('@');
+  sheet.getRange(rowIdx, 1, 1, SAVE_HEADERS.length).setValues([[
+    account,
+    displayName,
+    jsonStr,
+    updatedAt,
+  ]]);
+
+  return jsonOut({ ok: true, account: account, updatedAt: updatedAt });
+}
+
+function doGet(e) {
+  try {
+    var params = (e && e.parameter) || {};
+    var action = String(params.action || 'ping').trim();
+    if (action === 'ping') {
+      return jsonOut({
+        ok: true,
+        service: 'mingchong-survivor-gas',
+        time: new Date().toISOString(),
+      });
+    }
+    if (action === 'leaderboard') {
+      return jsonOut(buildLeaderboardResponse(params.period, new Date()));
+    }
+    if (action === 'load_save') {
+      return handleLoadSave(params);
+    }
+    return jsonOut({ ok: false, error: 'unknown_action' });
+  } catch (err) {
+    return jsonOut({ ok: false, error: String(err && err.message || err) });
+  }
+}
+
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  try {
+    lock.waitLock(10000);
+    locked = true;
+    var raw = (e && e.postData && e.postData.contents) || '{}';
+    var body = JSON.parse(raw);
+    var action = String(body.action || '').trim();
+    if (action === 'submit_score') {
+      return handleSubmitScore(body);
+    }
+    if (action === 'save_account') {
+      return handleSaveAccount(body);
+    }
+    return jsonOut({ ok: false, error: 'unknown_action' });
+  } catch (err) {
+    return jsonOut({ ok: false, error: String(err && err.message || err) });
+  } finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch (_) {}
+    }
+  }
+}

@@ -32,6 +32,7 @@
     let bellTempC = 25;
     let recipesReturnToPause = false;
     let lbPeriod = 'today';
+    let lbReqId = 0;
     let waveBuf = new Uint8Array(128);
     let menuAnimId = null;
     let bossBannerTimer = null;
@@ -852,6 +853,7 @@
 
     async function openLeaderboard(period) {
       if (period) lbPeriod = period;
+      const myReq = ++lbReqId;
       $('scr-leaderboard').classList.remove('hidden');
       const tabsEl = $('lb-tabs');
       if (tabsEl) {
@@ -859,9 +861,25 @@
           btn.classList.toggle('active', btn.dataset.period === lbPeriod);
         });
       }
+      const badgeEl = $('lb-source-badge');
+      const authStatus = MCS.Auth ? MCS.Auth.getStatus() : { mode: 'offline' };
+      if (badgeEl && (authStatus.mode === 'gas' || authStatus.mode === 'server')) {
+        badgeEl.textContent = '☁️ 讀取中…';
+        badgeEl.className = 'sync-pill saving';
+      }
       const data = MCS.Auth && MCS.Auth.fetchLeaderboard
         ? await MCS.Auth.fetchLeaderboard(lbPeriod)
-        : MCS.Storage.getLeaderboard(lbPeriod);
+        : Object.assign({}, MCS.Storage.getLeaderboard(lbPeriod), { source: 'local' });
+      if (myReq !== lbReqId) return;
+      if (badgeEl) {
+        if (data && data.source === 'cloud') {
+          badgeEl.textContent = '☁️ 雲端跨裝置排行';
+          badgeEl.className = 'sync-pill saved';
+        } else {
+          badgeEl.textContent = '💾 本機排行';
+          badgeEl.className = 'sync-pill local';
+        }
+      }
       const st = MCS.Auth ? MCS.Auth.getStatus() : { authenticated: false, user: null };
       const myAccount = st.authenticated && st.user ? st.user.account : 'guest';
       $('lb-reset-info').textContent = formatResetCountdown(data.nextResetMs || MCS.Storage.getNextWeekResetMs());
@@ -1058,6 +1076,13 @@
             MCS.Audio.playClick();
             openLeaderboard(btn.dataset.period);
           });
+        });
+      }
+      if ($('btn-lb-refresh')) {
+        $('btn-lb-refresh').addEventListener('click', () => {
+          MCS.Audio.unlock();
+          MCS.Audio.playClick();
+          openLeaderboard(lbPeriod);
         });
       }
       $('btn-pause-recipes').addEventListener('click', () => {

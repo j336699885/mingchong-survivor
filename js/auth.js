@@ -8,7 +8,7 @@
   const ACCOUNT_RE = /^[1-9](?:0[1-9]|[1-9]\d)(?:0[1-9]|[1-9]\d)$/;
   const GRADE_LABELS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 
-  let mode = 'offline'; // 'offline' | 'server'
+  let mode = 'offline'; // 'offline' | 'server' | 'gas'
   let authenticated = false;
   let user = null; // { account, displayName }
   let syncState = 'local'; // 'local' | 'saving' | 'saved' | 'error'
@@ -16,6 +16,11 @@
   let pendingSnapshot = null;
   let inFlight = null;
   const listeners = new Set();
+
+  function getGasUrl() {
+    const raw = String(MCS.CLOUD_API_URL || '').trim();
+    return /^https?:\/\//i.test(raw) ? raw : '';
+  }
 
   function validateAccount(raw) {
     const account = String(raw || '').trim();
@@ -70,7 +75,7 @@
   }
 
   function isCloudSyncActive() {
-    return mode === 'server' && isAuthenticated();
+    return (mode === 'server' || mode === 'gas') && isAuthenticated();
   }
 
   function setSyncState(next) {
@@ -79,6 +84,25 @@
   }
 
   async function init() {
+    const gasUrl = getGasUrl();
+    if (gasUrl && typeof root.fetch === 'function') {
+      mode = 'gas';
+      const lastAcc = readLastAccount();
+      if (lastAcc) {
+        authenticated = true;
+        user = { account: lastAcc, displayName: formatDisplayName(lastAcc) };
+        MCS.Storage.setAccountKey('stu_' + lastAcc);
+        await pullCloudSave();
+      } else {
+        authenticated = false;
+        user = null;
+        MCS.Storage.setAccountKey('guest');
+        syncState = 'local';
+      }
+      notify();
+      return getStatus();
+    }
+
     const host = (typeof root.location !== 'undefined' && root.location.hostname) || '';
     const isStaticHost = host.endsWith('.github.io');
     const canProbeServer =
@@ -145,6 +169,34 @@
 
   async function pullCloudSave() {
     if (!isCloudSyncActive()) return;
+    if (mode === 'gas') {
+      const gasUrl = getGasUrl();
+      if (!gasUrl) {
+        setSyncState('error');
+        return;
+      }
+      try {
+        const sep = gasUrl.includes('?') ? '&' : '?';
+        const url = gasUrl + sep +
+          'action=load_save&account=' + encodeURIComponent(user.account) +
+          '&password=' + encodeURIComponent(DEFAULT_PASSWORD);
+        const res = await root.fetch(url, { cache: 'no-store' });
+        if (!res.ok) throw new Error('load_failed');
+        const data = await res.json();
+        if (!data || data.ok === false) throw new Error('load_failed');
+        if (data.save && typeof data.save === 'object') {
+          MCS.Storage.hydrateFromRemote(data.save);
+          setSyncState('saved');
+        } else {
+          // 新帳號尚無雲端存檔，保留本機既有進度（或預設檔）並上傳同步
+          await pushSaveNow(MCS.Storage.get());
+        }
+      } catch (_) {
+        setSyncState('error');
+      }
+      return;
+    }
+
     try {
       const res = await root.fetch('/api/save', {
         credentials: 'same-origin',
@@ -174,6 +226,43 @@
   async function pushSaveNow(snapshot) {
     if (!isCloudSyncActive() || !snapshot) return;
     setSyncState('saving');
+
+    if (mode === 'gas') {
+      const gasUrl = getGasUrl();
+      if (!gasUrl) {
+        setSyncState('error');
+        return;
+      }
+      const gasPayload = JSON.stringify({
+        action: 'save_account',
+        account: user.account,
+        displayName: user.displayName,
+        password: DEFAULT_PASSWORD,
+        save: snapshot,
+      });
+      const gasReq = root.fetch(gasUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: gasPayload,
+        keepalive: true,
+      })
+        .then(async (res) => {
+          if (!res.ok) throw new Error('save_failed');
+          const data = await res.json().catch(() => ({ ok: true }));
+          if (data && data.ok === false) throw new Error('save_failed');
+          setSyncState('saved');
+        })
+        .catch(() => {
+          setSyncState('error');
+        })
+        .finally(() => {
+          if (inFlight === gasReq) inFlight = null;
+        });
+
+      inFlight = gasReq;
+      return gasReq;
+    }
+
     const payload = JSON.stringify({ save: snapshot });
     const req = root.fetch('/api/save', {
       method: 'PUT',
@@ -271,6 +360,16 @@
       }
     }
 
+    if (mode === 'gas') {
+      authenticated = true;
+      user = { account, displayName: formatDisplayName(account) };
+      writeLastAccount(account);
+      MCS.Storage.setAccountKey('stu_' + account);
+      await pullCloudSave();
+      notify();
+      return { ok: true, user };
+    }
+
     // 離線／純靜態模式：依班級座號獨立保存於瀏覽器 localStorage
     authenticated = true;
     user = { account, displayName: formatDisplayName(account) };
@@ -312,6 +411,26 @@
       playTime: Math.max(0, Math.floor(Number(summary.time) || 0)),
     };
 
+    if (mode === 'gas') {
+      const localRes = MCS.Storage.recordLeaderboardRun(entry);
+      const gasUrl = getGasUrl();
+      if (gasUrl && typeof root.fetch === 'function') {
+        try {
+          const res = await root.fetch(gasUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(Object.assign({ action: 'submit_score' }, entry)),
+            keepalive: true,
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data && data.ok !== false) return Object.assign({}, data, { source: 'cloud' });
+          }
+        } catch (_) {}
+      }
+      return Object.assign({}, localRes, { source: 'local' });
+    }
+
     if (mode === 'server') {
       try {
         const res = await root.fetch('/api/leaderboard', {
@@ -321,25 +440,41 @@
           body: JSON.stringify(entry),
           keepalive: true,
         });
-        if (res.ok) return await res.json();
+        if (res.ok) return Object.assign({}, await res.json(), { source: 'cloud' });
       } catch (_) {}
     }
 
-    return MCS.Storage.recordLeaderboardRun(entry);
+    return Object.assign({}, MCS.Storage.recordLeaderboardRun(entry), { source: 'local' });
   }
 
   async function fetchLeaderboard(period) {
     const p = period === 'today' ? 'today' : 'week';
+    if (mode === 'gas') {
+      const gasUrl = getGasUrl();
+      if (gasUrl && typeof root.fetch === 'function') {
+        try {
+          const sep = gasUrl.includes('?') ? '&' : '?';
+          const url = gasUrl + sep + 'action=leaderboard&period=' + encodeURIComponent(p);
+          const res = await root.fetch(url, { cache: 'no-store' });
+          if (res.ok) {
+            const data = await res.json();
+            if (data && data.ok !== false) return Object.assign({}, data, { source: 'cloud' });
+          }
+        } catch (_) {}
+      }
+      return Object.assign({}, MCS.Storage.getLeaderboard(p), { source: 'local' });
+    }
+
     if (mode === 'server') {
       try {
         const res = await root.fetch('/api/leaderboard?period=' + encodeURIComponent(p), {
           credentials: 'same-origin',
           cache: 'no-store',
         });
-        if (res.ok) return await res.json();
+        if (res.ok) return Object.assign({}, await res.json(), { source: 'cloud' });
       } catch (_) {}
     }
-    return MCS.Storage.getLeaderboard(p);
+    return Object.assign({}, MCS.Storage.getLeaderboard(p), { source: 'local' });
   }
 
   MCS.Auth = {

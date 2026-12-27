@@ -1610,6 +1610,13 @@ button {
   margin-bottom: 12px;
 }
 
+.lb-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .lb-reset-info {
   font-size: 0.84rem;
   font-weight: 900;

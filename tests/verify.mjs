@@ -535,6 +535,119 @@ test('排行榜本日/本週統計、同帳號取最佳與每週一自動重新�
   assert.equal(weekTue.topTime[1].playTime, 610, '50101 時間榜應取最佳 610 秒');
 });
 
+await testAsync('Google Apps Script 跨裝置模式（CORS 無預檢、雲端存檔與排行榜 fallback）', async () => {
+  // 先驗證 GAS 腳本語法正確
+  const gasCode = fs.readFileSync(path.join(ROOT, 'cloud/google-apps-script.gs'), 'utf8');
+  assert.doesNotThrow(() => new vm.Script(gasCode, { filename: 'cloud/google-apps-script.gs' }), 'GAS 腳本語法應正確');
+
+  const store = new Map();
+  const mockLocalStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+  };
+
+  const calls = [];
+  let remoteSave = { coins: 777, bestTime: 650, unlockedInsects: ['cicada', 'cricket', 'katydid', 'bellcricket', 'molecricket'] };
+  let failNetwork = false;
+  const mockLbRows = [
+    { account: '50102', displayName: '五年 1 班 2 號', insectId: 'pinghe_gold', bossDamage: 42000, playTime: 720 },
+  ];
+
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/cloud-config.js', 'js/auth.js']);
+  sb.localStorage = mockLocalStorage;
+  sb.location = { protocol: 'https:', hostname: 'j336699885.github.io' };
+  sb.MCS.CLOUD_API_URL = 'https://script.google.com/macros/s/TEST_ID/exec';
+  sb.fetch = async (url, opts = {}) => {
+    calls.push({ url, opts });
+    if (failNetwork) throw new Error('network_down');
+    if (opts.method === 'POST') {
+      assert.equal(
+        opts.headers && opts.headers['Content-Type'],
+        'text/plain;charset=utf-8',
+        'GAS POST 必須使用 text/plain;charset=utf-8 避免 CORS OPTIONS 預檢'
+      );
+      const body = JSON.parse(opts.body);
+      if (body.action === 'save_account') {
+        remoteSave = body.save;
+        return { ok: true, json: async () => ({ ok: true, account: body.account }) };
+      }
+      if (body.action === 'submit_score') {
+        mockLbRows.push({
+          account: body.account,
+          displayName: body.displayName,
+          insectId: body.insectId,
+          bossDamage: body.bossDamage,
+          playTime: body.playTime,
+        });
+        return {
+          ok: true,
+          json: async () => ({
+            ok: true,
+            source: 'cloud',
+            period: 'week',
+            nextResetMs: Date.now() + 86400000,
+            topDamage: mockLbRows.slice().sort((a, b) => b.bossDamage - a.bossDamage),
+            topTime: mockLbRows.slice().sort((a, b) => b.playTime - a.playTime),
+          }),
+        };
+      }
+    }
+    if (String(url).includes('action=load_save')) {
+      return { ok: true, json: async () => ({ ok: true, save: remoteSave }) };
+    }
+    if (String(url).includes('action=leaderboard')) {
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          source: 'cloud',
+          period: 'today',
+          nextResetMs: Date.now() + 86400000,
+          topDamage: mockLbRows.slice().sort((a, b) => b.bossDamage - a.bossDamage),
+          topTime: mockLbRows.slice().sort((a, b) => b.playTime - a.playTime),
+        }),
+      };
+    }
+    return { ok: false, json: async () => ({ ok: false }) };
+  };
+
+  await sb.MCS.Auth.init();
+  assert.equal(sb.MCS.Auth.getStatus().mode, 'gas');
+  assert.equal(sb.MCS.Auth.isAuthenticated(), false);
+
+  const loginRes = await sb.MCS.Auth.loginWithCredentials('50101', '0000');
+  assert.equal(loginRes.ok, true);
+  assert.equal(sb.MCS.Storage.get().coins, 777, '登入後應自動拉取雲端存檔');
+  assert.equal(sb.MCS.Auth.getStatus().syncState, 'saved');
+  assert.equal(sb.MCS.Auth.isCloudSyncActive(), true);
+
+  // 上傳存檔
+  sb.MCS.Storage.get().coins = 950;
+  sb.MCS.Storage.save({ immediate: true });
+  await sb.MCS.Auth.flushCloudSave();
+  assert.equal(remoteSave.coins, 950, '存檔應同步寫入 GAS');
+
+  // 上傳成績並讀取跨裝置排行
+  const subRes = await sb.MCS.Auth.submitLeaderboard({ insectId: 'cicada', finalBossDamage: 51000, time: 690 });
+  assert.equal(subRes.source, 'cloud');
+  const lbCloud = await sb.MCS.Auth.fetchLeaderboard('today');
+  assert.equal(lbCloud.source, 'cloud');
+  assert.equal(lbCloud.topDamage[0].account, '50101');
+  assert.equal(lbCloud.topDamage[1].account, '50102');
+
+  // 網路異常時自動退回本機排行榜
+  failNetwork = true;
+  const lbFallback = await sb.MCS.Auth.fetchLeaderboard('week');
+  assert.equal(lbFallback.source, 'local');
+  assert.equal(lbFallback.topDamage[0].account, '50101');
+
+  // 登出應清除 lastAccount
+  await sb.MCS.Auth.logout();
+  assert.equal(sb.MCS.Auth.isAuthenticated(), false);
+  assert.equal(store.get('mingchong_survivor_last_account'), undefined);
+});
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n結果：${results.length - failed.length}/${results.length} 通過`);
 if (failed.length > 0) process.exit(1);
