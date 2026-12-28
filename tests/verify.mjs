@@ -1000,13 +1000,13 @@ test('BOSS 所在方向提示（畫面外邊緣夾取、距離、方向角與渲
 });
 
 await testAsync('風險修復回歸測試：試算表存檔上限、多 Boss 血條接手、切帳號防污染與 Beacon 保護', async () => {
-  // 1. 收藏庫上限 200 件序列化後必須小於 Google 試算表 48,000 字元上限
+  // 1. 收藏庫上限提升至 1000 件，經精簡編碼序列化後必須小於 Google 試算表單格 48,000 字元上限
   const sb1 = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/engine.js']);
   const D = sb1.MCS.Data;
-  assert.equal(D.EQUIP_MAX_INVENTORY, 200);
+  assert.equal(D.EQUIP_MAX_INVENTORY, 1000);
   sb1.MCS.Storage.reset();
   const fullSave = sb1.MCS.Storage.get();
-  fullSave.equipmentInventory = Array.from({ length: 200 }, (_, i) => ({
+  fullSave.equipmentInventory = Array.from({ length: 1000 }, (_, i) => ({
     uid: 'eq_' + (i + 1),
     insectId: D.INSECTS[i % D.INSECTS.length].id,
     slot: D.EQUIP_SLOTS[i % D.EQUIP_SLOTS.length].id,
@@ -1014,8 +1014,8 @@ await testAsync('風險修復回歸測試：試算表存檔上限、多 Boss 血
     level: 10,
     obtainedAt: 1798380000000 + i,
   }));
-  const jsonLen = JSON.stringify(fullSave).length;
-  assert.ok(jsonLen < 48000, `滿 200 件裝備存檔 JSON 應 < 48000 字元，目前 ${jsonLen}`);
+  const packedJsonLen = JSON.stringify(sb1.MCS.Storage.serializeState(fullSave)).length;
+  assert.ok(packedJsonLen < 48000, `滿 1000 件裝備精簡編碼 JSON 應 < 48000 字元，目前 ${packedJsonLen}`);
 
   // 2. 多隻 Boss 同時存活時，擊殺其中一隻應自動接手血條並優先最終 BOSS
   let lastHud = null;
@@ -1093,31 +1093,34 @@ await testAsync('風險修復回歸測試：試算表存檔上限、多 Boss 血
 });
 
 await testAsync('後續營運追查修復：超限裝備優先保留穿戴/高稀有、寶箱升級不重疊、Beacon 失敗改走一般存檔', async () => {
-  // 1. 超過 200 件裝備的舊存檔，應優先保留已穿戴（即使在陣列尾端）與 UR/SSR，不得盲目截斷
+  // 1. 超過上限的舊存檔，應優先保留已穿戴（即使在陣列尾端）與 UR/SSR，不得盲目截斷
   const sb1 = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/engine.js']);
   const D = sb1.MCS.Data;
+  const totalOver = D.EQUIP_MAX_INVENTORY + 50;
   const inv = [];
-  for (let i = 1; i <= 250; i++) {
+  for (let i = 1; i <= totalOver; i++) {
     inv.push({
       uid: 'eq_' + i,
       insectId: 'cicada',
       slot: D.EQUIP_SLOTS[i % D.EQUIP_SLOTS.length].id,
-      rarity: i === 250 ? 'N' : i >= 240 ? 'UR' : 'N',
+      rarity: i === totalOver ? 'N' : i >= totalOver - 10 ? 'UR' : 'N',
       level: 0,
       obtainedAt: 1000 + i,
     });
   }
+  const tailItem = inv[totalOver - 1];
+  const urItem = inv[totalOver - 6];
   const legacySave = {
     coins: 500,
     equipmentInventory: inv,
-    equippedGear: { cicada: { [inv[249].slot]: 'eq_250' } },
+    equippedGear: { cicada: { [tailItem.slot]: tailItem.uid } },
   };
   sb1.MCS.Storage.hydrateFromRemote(legacySave);
   const afterSanitize = sb1.MCS.Storage.get();
   assert.equal(afterSanitize.equipmentInventory.length, D.EQUIP_MAX_INVENTORY);
-  assert.ok(afterSanitize.equipmentInventory.some((x) => x.uid === 'eq_250'), '陣列尾端的已穿戴裝備必須保留');
-  assert.ok(afterSanitize.equipmentInventory.some((x) => x.uid === 'eq_245' && x.rarity === 'UR'), '高稀有 UR 裝備應優先於普通 N 裝備保留');
-  assert.equal(afterSanitize.equippedGear.cicada[inv[249].slot], 'eq_250');
+  assert.ok(afterSanitize.equipmentInventory.some((x) => x.uid === tailItem.uid), '陣列尾端的已穿戴裝備必須保留');
+  assert.ok(afterSanitize.equipmentInventory.some((x) => x.uid === urItem.uid && x.rarity === 'UR'), '高稀有 UR 裝備應優先於普通 N 裝備保留');
+  assert.equal(afterSanitize.equippedGear.cicada[tailItem.slot], tailItem.uid);
 
   // 2. 同幀重疊拾取寶箱＋足夠升級的經驗寶石，不得同時彈出兩個彈窗；且單顆超高經驗寶石應能依序連升
   let chestOpens = 0;
@@ -1178,6 +1181,135 @@ await testAsync('後續營運追查修復：超限裝備優先保留穿戴/高�
   sb2.MCS.Storage.save();
   await sb2.MCS.Auth.flushCloudSave({ beacon: true });
   assert.equal(cloud.get('50103').coins, 888, 'sendBeacon 失敗時必須 fallback 送出待存檔');
+});
+
+await testAsync('裝備擴容三方案：精簡編碼無損還原、批次分解、GAS 試算表多分片存取', async () => {
+  // 方案 A：精簡編碼來回無損還原（含一般 eq_N 與自訂 uid）
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js']);
+  const D = sb.MCS.Data;
+  const S = sb.MCS.Storage;
+  S.reset();
+  const sampleItems = [
+    { uid: 'eq_1', insectId: 'cicada', slot: 'weapon', rarity: 'UR', level: 10, obtainedAt: 1798380000123 },
+    { uid: 'eq_42', insectId: 'pinghe_gold', slot: 'accessory', rarity: 'SSR', level: 5, obtainedAt: 1798380000999 },
+    { uid: 'custom_vip', insectId: 'cricket', slot: 'chest', rarity: 'N', level: 0, obtainedAt: 1798380001111 },
+    { uid: 'eq_99', insectId: 'bellcricket', slot: 'legs', rarity: 'R', level: 2, obtainedAt: 1798380002222 },
+  ];
+  S.get().equipmentInventory = sampleItems.map((x) => Object.assign({}, x));
+  S.get().equippedGear = { cicada: { weapon: 'eq_1' } };
+  const packed = S.serializeState(S.get());
+  assert.ok(typeof packed.equipmentInventory[0] === 'string' && packed.equipmentInventory[0].includes('|'));
+  S.hydrateFromRemote(packed);
+  assert.deepEqual(JSON.parse(JSON.stringify(S.get().equipmentInventory)), sampleItems, '精簡編碼解碼後必須與原裝備完全一致');
+
+  // 方案 B：批次分解跳過已穿戴裝備，並一次加總返還金音幣
+  const coinsBefore = S.get().coins;
+  const expectedRefund = D.getEquipDismantleValue(sampleItems[2]) + D.getEquipDismantleValue(sampleItems[3]);
+  const bulkRes = S.dismantleEquipBulk(['eq_1', 'custom_vip', 'eq_99']);
+  assert.equal(bulkRes.ok, true);
+  assert.equal(bulkRes.count, 2, '已穿戴 eq_1 不可被批次分解');
+  assert.equal(bulkRes.refund, expectedRefund);
+  assert.equal(S.get().coins, coinsBefore + expectedRefund);
+  assert.equal(S.get().equipmentInventory.length, 2);
+
+  // 方案 C：Google Apps Script 超過 45,000 字元自動橫向分片儲存與讀取還原
+  const gasCode = fs.readFileSync(path.join(ROOT, 'cloud', 'google-apps-script.gs'), 'utf8');
+  const sheets = new Map();
+  function makeMockSheet(name) {
+    const grid = []; // 0-indexed rows of arrays
+    return {
+      _grid: grid,
+      getLastRow: () => grid.length,
+      getLastColumn: () => grid.reduce((m, r) => Math.max(m, r.length), 0),
+      appendRow(arr) { grid.push(arr.slice()); },
+      setFrozenRows() {},
+      getRange(row, col, numRows, numCols) {
+        return {
+          setFontWeight() { return this; },
+          setNumberFormat() { return this; },
+          clearContent() {
+            for (let r = 0; r < numRows; r++) {
+              const rowArr = grid[row - 1 + r];
+              if (!rowArr) continue;
+              for (let c = 0; c < numCols; c++) rowArr[col - 1 + c] = '';
+            }
+          },
+          getValues() {
+            const out = [];
+            for (let r = 0; r < numRows; r++) {
+              const src = grid[row - 1 + r] || [];
+              const line = [];
+              for (let c = 0; c < numCols; c++) {
+                line.push(src[col - 1 + c] !== undefined ? src[col - 1 + c] : '');
+              }
+              out.push(line);
+            }
+            return out;
+          },
+          setValues(vals) {
+            for (let r = 0; r < vals.length; r++) {
+              while (grid.length < row - 1 + r + 1) grid.push([]);
+              const dst = grid[row - 1 + r];
+              for (let c = 0; c < vals[r].length; c++) {
+                dst[col - 1 + c] = vals[r][c];
+              }
+            }
+          },
+        };
+      },
+    };
+  }
+  const gasSb = vm.createContext({
+    SpreadsheetApp: {
+      getActiveSpreadsheet: () => ({
+        getSheetByName: (n) => sheets.get(n) || null,
+        insertSheet: (n) => { const sh = makeMockSheet(n); sheets.set(n, sh); return sh; },
+      }),
+    },
+    ContentService: {
+      MimeType: { JSON: 'application/json' },
+      createTextOutput: (txt) => ({ setMimeType: () => txt }),
+    },
+    Utilities: {
+      formatDate: () => '2026-12-28 09:35:00',
+    },
+    LockService: {
+      getScriptLock: () => ({ waitLock() {}, releaseLock() {} }),
+    },
+  });
+  vm.runInContext(gasCode, gasSb);
+
+  // 建立超過 110,000 字元（3 個分片）的大型存檔
+  const hugeSave = {
+    coins: 9999,
+    equipmentInventory: Array.from({ length: 4500 }, (_, i) => `${(i + 1).toString(36)}|0|0|4|a|mx1abc2`),
+  };
+  const saveResp = JSON.parse(gasSb.handleSaveAccount({
+    account: '50101',
+    password: '0000',
+    displayName: '五年 1 班 1 號',
+    save: hugeSave,
+  }));
+  assert.equal(saveResp.ok, true);
+  assert.ok(saveResp.chunks >= 3, `超過 100KB 存檔應切分為 3 片以上，目前 ${saveResp.chunks}`);
+
+  const loadResp = JSON.parse(gasSb.handleLoadSave({ account: '50101', password: '0000' }));
+  assert.equal(loadResp.ok, true);
+  assert.equal(loadResp.save.coins, 9999);
+  assert.equal(loadResp.save.equipmentInventory.length, 4500, '跨多欄分片存檔讀取後必須完整還原');
+
+  // 再存回小存檔時，舊的分片欄必須被清空，不可殘留導致 JSON 解析失敗
+  const smallResp = JSON.parse(gasSb.handleSaveAccount({
+    account: '50101',
+    password: '0000',
+    save: { coins: 123, equipmentInventory: [] },
+  }));
+  assert.equal(smallResp.ok, true);
+  assert.equal(smallResp.chunks, 1);
+  const loadSmall = JSON.parse(gasSb.handleLoadSave({ account: '50101', password: '0000' }));
+  assert.equal(loadSmall.ok, true);
+  assert.equal(loadSmall.save.coins, 123);
+  assert.deepEqual(loadSmall.save.equipmentInventory, []);
 });
 
 const failed = results.filter((r) => !r.ok);

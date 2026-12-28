@@ -21,7 +21,8 @@ var SHEET_SAVES = '帳號存檔';
 var DEFAULT_PASSWORD = '0000';
 var ACCOUNT_RE = /^[1-9](?:0[1-9]|[1-9]\d)(?:0[1-9]|[1-9]\d)$/;
 var GRADE_LABELS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
-var MAX_SAVE_JSON_LEN = 48000;
+var SAVE_CHUNK_SIZE = 45000;
+var MAX_SAVE_JSON_LEN = 450000;
 
 var LB_HEADERS = [
   '時間',
@@ -243,8 +244,15 @@ function handleLoadSave(params) {
   if (rowIdx === -1) {
     return jsonOut({ ok: true, account: account, save: null, updatedAt: null });
   }
-  var row = sheet.getRange(rowIdx, 1, 1, SAVE_HEADERS.length).getValues()[0];
-  var rawJson = String(row[2] || '').trim();
+  var lastCol = Math.max(SAVE_HEADERS.length, sheet.getLastColumn());
+  var row = sheet.getRange(rowIdx, 1, 1, lastCol).getValues()[0];
+  var rawJson = String(row[2] || '');
+  for (var c = SAVE_HEADERS.length; c < row.length; c++) {
+    if (row[c] !== null && row[c] !== undefined && row[c] !== '') {
+      rawJson += String(row[c]);
+    }
+  }
+  rawJson = rawJson.trim();
   var parsed = null;
   if (rawJson) {
     try {
@@ -319,15 +327,34 @@ function handleSaveAccount(body) {
   if (rowIdx === -1) {
     rowIdx = sheet.getLastRow() + 1;
   }
+
+  // 超過單儲存格 50,000 字元上限時，自動切分至第 5 欄起的分片儲存格
+  var chunks = [];
+  for (var pos = 0; pos < jsonStr.length; pos += SAVE_CHUNK_SIZE) {
+    chunks.push(jsonStr.slice(pos, pos + SAVE_CHUNK_SIZE));
+  }
+  if (chunks.length === 0) chunks.push('{}');
+
+  var lastCol = sheet.getLastColumn();
+  if (lastCol > SAVE_HEADERS.length) {
+    sheet.getRange(rowIdx, SAVE_HEADERS.length + 1, 1, lastCol - SAVE_HEADERS.length).clearContent();
+  }
   sheet.getRange(rowIdx, 1).setNumberFormat('@');
+  sheet.getRange(rowIdx, 3).setNumberFormat('@');
   sheet.getRange(rowIdx, 1, 1, SAVE_HEADERS.length).setValues([[
     account,
     displayName,
-    jsonStr,
+    chunks[0],
     updatedAt,
   ]]);
 
-  return jsonOut({ ok: true, account: account, updatedAt: updatedAt });
+  if (chunks.length > 1) {
+    var extraRange = sheet.getRange(rowIdx, SAVE_HEADERS.length + 1, 1, chunks.length - 1);
+    extraRange.setNumberFormat('@');
+    extraRange.setValues([chunks.slice(1)]);
+  }
+
+  return jsonOut({ ok: true, account: account, updatedAt: updatedAt, chunks: chunks.length });
 }
 
 function doGet(e) {

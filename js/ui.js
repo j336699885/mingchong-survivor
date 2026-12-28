@@ -927,6 +927,19 @@
       });
       $('vault-count-label').textContent = '顯示 ' + items.length + ' / 共 ' + st.equipmentInventory.length + ' 件（上限 ' + D.EQUIP_MAX_INVENTORY + '）';
 
+      const nrTargets = st.equipmentInventory.filter(
+        (x) => (x.rarity === 'N' || x.rarity === 'R') && !MCS.Storage.isItemEquipped(x.uid)
+      );
+      if ($('vault-dismantle-nr')) {
+        $('vault-dismantle-nr').disabled = nrTargets.length === 0;
+        $('vault-dismantle-nr').textContent = '🧹 一鍵分解 N / R（' + nrTargets.length + '）';
+      }
+      const filteredTargets = items.filter((x) => !MCS.Storage.isItemEquipped(x.uid));
+      if ($('vault-dismantle-filtered')) {
+        $('vault-dismantle-filtered').disabled = filteredTargets.length === 0;
+        $('vault-dismantle-filtered').textContent = '🗑️ 分解目前篩選（' + filteredTargets.length + '）';
+      }
+
       const grid = $('vault-grid');
       const prevScrollTop = grid ? grid.scrollTop : 0;
       if (items.length === 0) {
@@ -1499,6 +1512,66 @@
         $('vault-filter-rarity').addEventListener('change', (e) => {
           vaultFilterRarity = e.target.value;
           renderVault();
+        });
+      }
+      const confirmBulkDismantle = (targets, title, scopeDesc) => {
+        if (!targets || targets.length === 0) {
+          showToast('目前沒有可分解的未穿戴裝備');
+          return;
+        }
+        const D = MCS.Data;
+        let totalRefund = 0;
+        const counts = { UR: 0, SSR: 0, SR: 0, R: 0, N: 0 };
+        for (const item of targets) {
+          totalRefund += D.getEquipDismantleValue(item);
+          if (counts[item.rarity] !== undefined) counts[item.rarity] += 1;
+        }
+        const breakdown = ['UR', 'SSR', 'SR', 'R', 'N']
+          .filter((r) => counts[r] > 0)
+          .map((r) => r + ' ×' + counts[r])
+          .join('、');
+        const hasHigh = counts.UR > 0 || counts.SSR > 0;
+        MCS.Audio.playClick();
+        openConfirmModal({
+          title,
+          message:
+            scopeDesc + '共有 ' + targets.length + ' 件未穿戴裝備（' + breakdown + '）。\n' +
+            (hasHigh ? '⚠️ 注意：其中包含 SSR／UR 高稀有度裝備！\n' : '') +
+            '確定全部分解嗎？分解後將返還 +' + totalRefund.toLocaleString() + ' 金音幣。',
+          okText: '確定全部分解',
+          onConfirm: () => {
+            const res = MCS.Storage.dismantleEquipBulk(targets.map((x) => x.uid));
+            if (res.ok && res.count > 0) {
+              MCS.Audio.playChest();
+              showToast('已批次分解 ' + res.count + ' 件裝備，獲得 +' + res.refund.toLocaleString() + ' 金音幣！');
+              renderVault();
+              refreshMenu();
+            }
+          },
+        });
+      };
+      if ($('vault-dismantle-nr')) {
+        $('vault-dismantle-nr').addEventListener('click', () => {
+          MCS.Audio.unlock();
+          const st = MCS.Storage.get();
+          const targets = st.equipmentInventory.filter(
+            (x) => (x.rarity === 'N' || x.rarity === 'R') && !MCS.Storage.isItemEquipped(x.uid)
+          );
+          confirmBulkDismantle(targets, '🧹 一鍵分解 N / R 裝備', '全收藏庫中所有未穿戴的 N 與 R 裝備');
+        });
+      }
+      if ($('vault-dismantle-filtered')) {
+        $('vault-dismantle-filtered').addEventListener('click', () => {
+          MCS.Audio.unlock();
+          const filterInsId = vaultFilterInsect === 'selected' ? vaultCharId : vaultFilterInsect;
+          const items = MCS.Storage.getSortedEquipment({
+            sortBy: vaultSort,
+            insectId: filterInsId,
+            slot: vaultFilterSlot,
+            rarity: vaultFilterRarity,
+          });
+          const targets = items.filter((x) => !MCS.Storage.isItemEquipped(x.uid));
+          confirmBulkDismantle(targets, '🗑️ 批次分解目前篩選裝備', '目前篩選清單中的未穿戴裝備');
         });
       }
       $('btn-open-ach').addEventListener('click', () => { MCS.Audio.unlock(); MCS.Audio.playClick(); openAchievements(); });

@@ -1577,7 +1577,7 @@
   ];
 
   const EQUIP_MAX_LEVEL = 10;
-  const EQUIP_MAX_INVENTORY = 200;
+  const EQUIP_MAX_INVENTORY = 1000;
   const EQUIP_GACHA_SINGLE_COST = 60;
   const EQUIP_GACHA_MULTI_COST = 270;
   const EQUIP_GACHA_PITY_THRESHOLD = 5;
@@ -1806,6 +1806,7 @@
   const EQUIP_RARITY_MAP = Object.fromEntries(EQUIP_RARITIES.map((x) => [x.id, x]));
   const INSECT_ORDER_MAP = Object.fromEntries(INSECTS.map((x, idx) => [x.id, idx]));
   const EQUIP_SLOT_ORDER_MAP = Object.fromEntries(EQUIP_SLOTS.map((x, idx) => [x.id, idx]));
+  const EQUIP_RARITY_ORDER_MAP = Object.fromEntries(EQUIP_RARITIES.map((x, idx) => [x.id, idx]));
 
   function getEquipEnhanceCost(currentLevel) {
     const lv = Math.max(0, Math.floor(Number(currentLevel) || 0));
@@ -1929,6 +1930,7 @@
     EQUIP_RARITY_MAP,
     INSECT_ORDER_MAP,
     EQUIP_SLOT_ORDER_MAP,
+    EQUIP_RARITY_ORDER_MAP,
     GACHA_SINGLE_COST: 80,
     GACHA_MULTI_COST: 360,
     GACHA_PITY_THRESHOLD: 5,

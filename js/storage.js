@@ -164,32 +164,20 @@
       sfx: raw.settings && typeof raw.settings.sfx === 'boolean' ? raw.settings.sfx : true,
     };
 
-    // 專屬裝備收藏庫與角色穿戴欄位驗證（超過上限時優先保留已穿戴與高稀有度／高等級裝備）
-    const MAX_PARSE_INV = 500;
+    // 專屬裝備收藏庫與角色穿戴欄位驗證（相容舊物件格式與精簡編碼格式，超過上限優先保留已穿戴與高稀有度）
+    const MAX_PARSE_INV = 2500;
     const rawValidInv = [];
     const seenUids = new Set();
     let maxSeq = 0;
     if (Array.isArray(raw.equipmentInventory)) {
-      for (const item of raw.equipmentInventory) {
-        if (!item || typeof item !== 'object') continue;
-        const uid = String(item.uid || '').trim();
-        if (!uid || seenUids.has(uid)) continue;
-        if (!D.INSECT_MAP[item.insectId]) continue;
-        if (!D.EQUIP_SLOT_MAP[item.slot]) continue;
-        if (!D.EQUIP_RARITY_MAP[item.rarity]) continue;
-        const lv = Math.max(0, Math.min(D.EQUIP_MAX_LEVEL, Math.floor(Number(item.level) || 0)));
-        const obtainedAt = Math.max(1, Math.floor(Number(item.obtainedAt) || Date.now()));
-        seenUids.add(uid);
-        const m = /^eq_(\d+)$/.exec(uid);
+      for (const entry of raw.equipmentInventory) {
+        const parsedItem = decodeEquipEntry(entry, D);
+        if (!parsedItem) continue;
+        if (seenUids.has(parsedItem.uid)) continue;
+        seenUids.add(parsedItem.uid);
+        const m = /^eq_(\d+)$/.exec(parsedItem.uid);
         if (m) maxSeq = Math.max(maxSeq, Number(m[1]));
-        rawValidInv.push({
-          uid,
-          insectId: item.insectId,
-          slot: item.slot,
-          rarity: item.rarity,
-          level: lv,
-          obtainedAt,
-        });
+        rawValidInv.push(parsedItem);
         if (rawValidInv.length >= MAX_PARSE_INV) break;
       }
     }
@@ -290,15 +278,75 @@
     return false;
   }
 
+  function encodeEquipItem(item) {
+    const D = MCS.Data;
+    const insIdx = D.INSECT_ORDER_MAP[item.insectId];
+    const slotIdx = D.EQUIP_SLOT_ORDER_MAP[item.slot];
+    const rarIdx = D.EQUIP_RARITY_ORDER_MAP ? D.EQUIP_RARITY_ORDER_MAP[item.rarity] : D.EQUIP_RARITIES.findIndex((r) => r.id === item.rarity);
+    if (insIdx === undefined || slotIdx === undefined || rarIdx === undefined || rarIdx < 0) {
+      return item;
+    }
+    const m = /^eq_(\d+)$/.exec(String(item.uid || ''));
+    const uidPart = m ? Number(m[1]).toString(36) : '!' + String(item.uid || '');
+    const lv = Math.max(0, Math.min(D.EQUIP_MAX_LEVEL, Math.floor(Number(item.level) || 0)));
+    const ts = Math.max(1, Math.floor(Number(item.obtainedAt) || Date.now()));
+    return uidPart + '|' + insIdx.toString(36) + '|' + slotIdx.toString(36) + '|' + rarIdx.toString(36) + '|' + lv.toString(36) + '|' + ts.toString(36);
+  }
+
+  function decodeEquipEntry(entry, D) {
+    if (typeof entry === 'string') {
+      const parts = entry.split('|');
+      if (parts.length !== 6) return null;
+      const uid = parts[0].startsWith('!') ? parts[0].slice(1).trim() : ('eq_' + parseInt(parts[0], 36));
+      const ins = D.INSECTS[parseInt(parts[1], 36)];
+      const sl = D.EQUIP_SLOTS[parseInt(parts[2], 36)];
+      const rar = D.EQUIP_RARITIES[parseInt(parts[3], 36)];
+      const lvRaw = parseInt(parts[4], 36);
+      const tsRaw = parseInt(parts[5], 36);
+      if (!uid || uid === 'eq_NaN' || !ins || !sl || !rar || Number.isNaN(lvRaw) || Number.isNaN(tsRaw)) return null;
+      return {
+        uid,
+        insectId: ins.id,
+        slot: sl.id,
+        rarity: rar.id,
+        level: Math.max(0, Math.min(D.EQUIP_MAX_LEVEL, lvRaw)),
+        obtainedAt: Math.max(1, tsRaw),
+      };
+    }
+    if (!entry || typeof entry !== 'object') return null;
+    const uid = String(entry.uid || '').trim();
+    if (!uid) return null;
+    if (!D.INSECT_MAP[entry.insectId] || !D.EQUIP_SLOT_MAP[entry.slot] || !D.EQUIP_RARITY_MAP[entry.rarity]) return null;
+    return {
+      uid,
+      insectId: entry.insectId,
+      slot: entry.slot,
+      rarity: entry.rarity,
+      level: Math.max(0, Math.min(D.EQUIP_MAX_LEVEL, Math.floor(Number(entry.level) || 0))),
+      obtainedAt: Math.max(1, Math.floor(Number(entry.obtainedAt) || Date.now())),
+    };
+  }
+
+  function serializeState(rawState) {
+    const src = rawState || state;
+    if (!src || typeof src !== 'object') return src;
+    const out = Object.assign({}, src);
+    if (Array.isArray(src.equipmentInventory)) {
+      out.equipmentInventory = src.equipmentInventory.map(encodeEquipItem);
+    }
+    return out;
+  }
+
   function save(opts) {
     const options = opts || {};
     if (!state) state = createDefaultState();
     if (!options.skipCloud) {
       state.updatedAt = Date.now();
     }
-    safeWrite(JSON.stringify(state));
+    const packed = serializeState(state);
+    safeWrite(JSON.stringify(packed));
     if (!options.skipCloud && MCS.Auth && typeof MCS.Auth.isCloudSyncActive === 'function' && MCS.Auth.isCloudSyncActive()) {
-      MCS.Auth.scheduleCloudSave(state);
+      MCS.Auth.scheduleCloudSave(packed);
       if (options.immediate && typeof MCS.Auth.flushCloudSave === 'function') {
         MCS.Auth.flushCloudSave();
       }
@@ -896,6 +944,32 @@
     return { ok: true, refund, coins: s.coins };
   }
 
+  function dismantleEquipBulk(uids) {
+    const s = get();
+    const D = MCS.Data;
+    const targetSet = new Set(Array.isArray(uids) ? uids.map(String) : []);
+    if (targetSet.size === 0) return { ok: true, count: 0, refund: 0, coins: s.coins };
+
+    const kept = [];
+    let count = 0;
+    let refund = 0;
+    for (const item of s.equipmentInventory) {
+      const isEquipped = s.equippedGear[item.insectId] && s.equippedGear[item.insectId][item.slot] === item.uid;
+      if (targetSet.has(item.uid) && !isEquipped) {
+        count += 1;
+        refund += D.getEquipDismantleValue(item);
+      } else {
+        kept.push(item);
+      }
+    }
+    if (count > 0) {
+      s.equipmentInventory = kept;
+      s.coins += refund;
+      save();
+    }
+    return { ok: true, count, refund, coins: s.coins };
+  }
+
   function getCharacterGearBonuses(insectId) {
     const D = MCS.Data;
     const s = get();
@@ -1028,6 +1102,8 @@
     autoEquipCharacter,
     enhanceEquip,
     dismantleEquip,
+    dismantleEquipBulk,
+    serializeState,
     getEquippedItem,
     isItemEquipped,
     getCharacterGearBonuses,

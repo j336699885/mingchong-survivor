@@ -6,7 +6,7 @@ import { APP_ROOT, getConfig } from './env.js';
 import { createDb } from './db.js';
 
 const SESSION_COOKIE = 'mcs_sid';
-const MAX_SAVE_BYTES = 64 * 1024;
+const MAX_SAVE_BYTES = 512 * 1024;
 const MAX_AUTH_BYTES = 4 * 1024;
 const DEFAULT_PASSWORD = '0000';
 const ACCOUNT_RE = /^[1-9](?:0[1-9]|[1-9]\d)(?:0[1-9]|[1-9]\d)$/;

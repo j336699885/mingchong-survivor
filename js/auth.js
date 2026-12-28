@@ -424,18 +424,20 @@
           password: DEFAULT_PASSWORD,
           save: snap,
         });
-        try {
-          const sent = root.navigator.sendBeacon(
-            gasUrl,
-            new Blob([gasPayload], { type: 'text/plain;charset=utf-8' })
-          );
-          if (sent) {
-            pendingSnapshot = null;
-            queuedSnapshot = null;
-            lastBeaconAt = Date.now();
-            return;
-          }
-        } catch (_) {}
+        if (gasPayload.length <= 60000) {
+          try {
+            const sent = root.navigator.sendBeacon(
+              gasUrl,
+              new Blob([gasPayload], { type: 'text/plain;charset=utf-8' })
+            );
+            if (sent) {
+              pendingSnapshot = null;
+              queuedSnapshot = null;
+              lastBeaconAt = Date.now();
+              return;
+            }
+          } catch (_) {}
+        }
       }
     }
     if (pendingSnapshot) {
