@@ -884,6 +884,17 @@
     return { ok: true };
   }
 
+  function unequipAllCharacter(insectId) {
+    const s = get();
+    if (s.equippedGear[insectId]) {
+      const count = Object.keys(s.equippedGear[insectId]).length;
+      delete s.equippedGear[insectId];
+      if (count > 0) save();
+      return { ok: true, count };
+    }
+    return { ok: true, count: 0 };
+  }
+
   function autoEquipCharacter(insectId) {
     const s = get();
     const D = MCS.Data;
@@ -1099,6 +1110,7 @@
     rollEquipGacha,
     equipItem,
     unequipSlot,
+    unequipAllCharacter,
     autoEquipCharacter,
     enhanceEquip,
     dismantleEquip,

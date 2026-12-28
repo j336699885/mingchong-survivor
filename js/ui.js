@@ -27,6 +27,7 @@
     let previewInsectId = MCS.Storage.get().selectedInsect;
     let bugdexSelectedId = previewInsectId;
     let bugdexFilter = 'all';
+    let bugdexGearSlot = null;
     let quizIndex = 0;
     let quizFeedback = null;
     let bellTempC = 25;
@@ -409,8 +410,175 @@
     function openBugdex(selectedId) {
       if (selectedId) bugdexSelectedId = selectedId;
       else bugdexSelectedId = MCS.Storage.get().selectedInsect;
+      bugdexGearSlot = null;
       renderBugdex();
       $('scr-bugdex').classList.remove('hidden');
+    }
+
+    function renderBugdexGear(insectId) {
+      const box = $('bugdex-gear-box');
+      if (!box) return;
+      const D = MCS.Data;
+      const st = MCS.Storage.get();
+      const unlocked = st.unlockedInsects.includes(insectId);
+      if (!unlocked) {
+        box.classList.add('hidden');
+        return;
+      }
+      box.classList.remove('hidden');
+
+      const ownedForChar = st.equipmentInventory.filter((x) => x.insectId === insectId);
+      const bonuses = MCS.Storage.getCharacterGearBonuses(insectId);
+      if ($('bugdex-gear-count')) {
+        $('bugdex-gear-count').textContent = bonuses.equippedCount + '/7';
+      }
+      if ($('btn-bugdex-auto-equip')) {
+        $('btn-bugdex-auto-equip').disabled = ownedForChar.length === 0;
+      }
+      if ($('btn-bugdex-unequip-all')) {
+        $('btn-bugdex-unequip-all').disabled = bonuses.equippedCount === 0;
+      }
+
+      const slotsEl = $('bugdex-gear-slots');
+      if (slotsEl) {
+        slotsEl.innerHTML = D.EQUIP_SLOTS.map((sl) => {
+          const eq = MCS.Storage.getEquippedItem(insectId, sl.id);
+          const spareCount = ownedForChar.filter((x) => x.slot === sl.id).length;
+          const isActiveSlot = bugdexGearSlot === sl.id;
+          const icon = MCS.Sprites && MCS.Sprites.getEquipmentSvg
+            ? MCS.Sprites.getEquipmentSvg(sl.id, eq ? eq.rarity : 'EMPTY', { size: 30 })
+            : sl.emoji;
+          if (eq) {
+            return (
+              '<button type="button" class="vault-slot dex-gear-slot filled' + (isActiveSlot ? ' active-slot' : '') +
+              '" data-dex-slot="' + sl.id + '" title="點擊更換或卸下「' + escapeHtml(sl.name) + '」">' +
+              '<span class="rarity-badge rarity-' + eq.rarity + '" style="font-size:0.58rem;padding:1px 4px">' + eq.rarity + ' +' + eq.level + '</span>' +
+              '<span class="vault-slot-icon">' + icon + '</span>' +
+              '<b>' + escapeHtml(sl.name) + '</b>' +
+              '</button>'
+            );
+          }
+          return (
+            '<button type="button" class="vault-slot dex-gear-slot' + (isActiveSlot ? ' active-slot' : '') +
+            '" data-dex-slot="' + sl.id + '" title="點擊穿戴「' + escapeHtml(sl.name) + '」">' +
+            '<span class="vault-slot-icon" style="opacity:0.75">' + icon + '</span>' +
+            '<b>' + escapeHtml(sl.name) + '</b>' +
+            '<small class="muted">' + (spareCount > 0 ? spareCount + '件可穿' : '未穿戴') + '</small>' +
+            '</button>'
+          );
+        }).join('');
+
+        slotsEl.querySelectorAll('button[data-dex-slot]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            MCS.Audio.unlock();
+            MCS.Audio.playClick();
+            const slId = btn.dataset.dexSlot;
+            bugdexGearSlot = bugdexGearSlot === slId ? null : slId;
+            renderBugdexGear(insectId);
+          });
+        });
+      }
+
+      const summaryEl = $('bugdex-gear-summary');
+      if (summaryEl) {
+        summaryEl.textContent = bonuses.equippedCount > 0
+          ? '裝備加成（點選部位即可穿脫）：' + D.formatEquipStatsText(bonuses)
+          : '尚未穿戴專屬裝備（點選上方部位即可直接穿戴或前往抽取）';
+      }
+
+      const pickerEl = $('bugdex-gear-picker');
+      if (!pickerEl) return;
+      if (!bugdexGearSlot || !D.EQUIP_SLOT_MAP[bugdexGearSlot]) {
+        pickerEl.classList.add('hidden');
+        pickerEl.innerHTML = '';
+        return;
+      }
+
+      const slotDef = D.EQUIP_SLOT_MAP[bugdexGearSlot];
+      const curEq = MCS.Storage.getEquippedItem(insectId, bugdexGearSlot);
+      const candidates = ownedForChar
+        .filter((x) => x.slot === bugdexGearSlot)
+        .sort((a, b) => {
+          const aEq = curEq && curEq.uid === a.uid ? 1 : 0;
+          const bEq = curEq && curEq.uid === b.uid ? 1 : 0;
+          if (bEq !== aEq) return bEq - aEq;
+          return (D.getEquipPowerScore(b) - D.getEquipPowerScore(a)) || (b.obtainedAt - a.obtainedAt);
+        });
+
+      const listHtml = candidates.length === 0
+        ? '<div class="muted" style="font-size:0.8rem;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
+          '<span>尚無此角色的「' + escapeHtml(slotDef.name) + '」專屬裝備</span>' +
+          '<button type="button" class="btn small gold" data-dex-go-gacha="1">🎁 前往裝備扭蛋</button></div>'
+        : '<div class="dex-gear-cand-list">' + candidates.map((item) => {
+          const isEq = Boolean(curEq && curEq.uid === item.uid);
+          const rarDef = D.EQUIP_RARITY_MAP[item.rarity];
+          const icon = MCS.Sprites && MCS.Sprites.getEquipmentSvg
+            ? MCS.Sprites.getEquipmentSvg(item.slot, item.rarity, { size: 34 })
+            : slotDef.emoji;
+          const statText = D.formatEquipStatsText(D.getEquipStats(item));
+          const btnHtml = isEq
+            ? '<button type="button" class="btn small secondary" data-dex-unequip="' + item.uid + '">卸下</button>'
+            : '<button type="button" class="btn small primary" data-dex-equip="' + item.uid + '">' + (curEq ? '替換' : '裝備') + '</button>';
+          return (
+            '<div class="dex-gear-cand' + (isEq ? ' is-equipped' : '') + '">' +
+            icon +
+            '<div class="dex-gear-cand-info">' +
+            '<b><span class="rarity-badge rarity-' + item.rarity + '" style="font-size:0.62rem;padding:1px 5px">' + item.rarity + '</span> ' +
+            escapeHtml(D.getEquipDisplayName(item)) + ' +' + item.level + (isEq ? '（裝備中）' : '') + '</b>' +
+            '<small>' + escapeHtml(statText) + (rarDef ? '｜' + escapeHtml(rarDef.name) : '') + '</small>' +
+            '</div>' +
+            btnHtml +
+            '</div>'
+          );
+        }).join('') + '</div>';
+
+      pickerEl.innerHTML =
+        '<div class="dex-gear-picker-head">' +
+        '<b>' + slotDef.emoji + '「' + escapeHtml(slotDef.name) + '」穿脫清單</b>' +
+        '<button type="button" class="btn small secondary" data-dex-picker-close="1">收合</button>' +
+        '</div>' +
+        listHtml;
+      pickerEl.classList.remove('hidden');
+
+      const closePickerBtn = pickerEl.querySelector('[data-dex-picker-close]');
+      if (closePickerBtn) {
+        closePickerBtn.addEventListener('click', () => {
+          MCS.Audio.playClick();
+          bugdexGearSlot = null;
+          renderBugdexGear(insectId);
+        });
+      }
+      const goGachaBtn = pickerEl.querySelector('[data-dex-go-gacha]');
+      if (goGachaBtn) {
+        goGachaBtn.addEventListener('click', () => {
+          MCS.Audio.unlock();
+          MCS.Audio.playClick();
+          $('scr-bugdex').classList.add('hidden');
+          openGacha('equip');
+        });
+      }
+      pickerEl.querySelectorAll('button[data-dex-equip]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          MCS.Audio.unlock();
+          const res = MCS.Storage.equipItem(btn.dataset.dexEquip);
+          if (res.ok) {
+            MCS.Audio.playClick();
+            showToast('已穿戴「' + D.getEquipDisplayName(res.item) + '」');
+            renderBugdexGear(insectId);
+            refreshMenu();
+          }
+        });
+      });
+      pickerEl.querySelectorAll('button[data-dex-unequip]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          MCS.Audio.unlock();
+          MCS.Storage.unequipSlot(insectId, bugdexGearSlot);
+          MCS.Audio.playClick();
+          showToast('已卸下「' + slotDef.name + '」裝備');
+          renderBugdexGear(insectId);
+          refreshMenu();
+        });
+      });
     }
 
     function renderBugdex() {
@@ -473,6 +641,7 @@
           MCS.Audio.unlock();
           MCS.Audio.playClick();
           bugdexSelectedId = btn.dataset.id;
+          bugdexGearSlot = null;
           renderBugdex();
         });
       });
@@ -508,6 +677,7 @@
         $('bugdex-fact').textContent = mystery;
         if ($('bugdex-culture')) $('bugdex-culture').textContent = '？？？';
         if (thermo) thermo.classList.add('hidden');
+        renderBugdexGear(ins.id);
         if (listenBtn) {
           listenBtn.disabled = true;
           listenBtn.textContent = '🔒 獲得後解鎖叫聲';
@@ -564,6 +734,7 @@
         actBtn.disabled = false;
         actBtn.className = 'btn primary';
       }
+      renderBugdexGear(ins.id);
     }
 
     // 鳴蟲百科教室與有獎小問答
@@ -1647,6 +1818,30 @@
       }
 
       // 圖鑑試聽與操作
+      if ($('btn-bugdex-auto-equip')) {
+        $('btn-bugdex-auto-equip').addEventListener('click', () => {
+          MCS.Audio.unlock();
+          const res = MCS.Storage.autoEquipCharacter(bugdexSelectedId);
+          if (res.ok) {
+            MCS.Audio.playLevelUp();
+            showToast(res.equippedCount > 0 ? '已自動穿戴 ' + res.equippedCount + ' 件最強專屬裝備！' : '目前尚無此角色的專屬裝備');
+            renderBugdexGear(bugdexSelectedId);
+            refreshMenu();
+          }
+        });
+      }
+      if ($('btn-bugdex-unequip-all')) {
+        $('btn-bugdex-unequip-all').addEventListener('click', () => {
+          MCS.Audio.unlock();
+          const res = MCS.Storage.unequipAllCharacter(bugdexSelectedId);
+          if (res.ok && res.count > 0) {
+            MCS.Audio.playClick();
+            showToast('已卸下全部 ' + res.count + ' 件裝備');
+            renderBugdexGear(bugdexSelectedId);
+            refreshMenu();
+          }
+        });
+      }
       $('btn-bugdex-listen').addEventListener('click', () => {
         if (!MCS.Storage.get().unlockedInsects.includes(bugdexSelectedId)) return;
         MCS.Audio.unlock();

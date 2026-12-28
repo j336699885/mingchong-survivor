@@ -941,10 +941,16 @@ test('7 部位專屬冠名裝備、5 稀有度、+10 10倍數強化與收藏庫�
   assert.equal(S.get().coins, coinsBeforeDis + disRes.refund);
   assert.equal(S.get().equipmentInventory.length, 2);
 
-  // 重載存檔驗證裝備與強化皆保留
+  // 重載存檔驗證裝備與強化皆保留，且可一鍵全部卸下
   S.load();
   const persisted = S.get().equipmentInventory.find((x) => x.uid === 'eq_1');
   assert.ok(persisted && persisted.level === 10);
+  const autoRes = S.autoEquipCharacter('cicada');
+  assert.equal(autoRes.equippedCount, 2);
+  assert.equal(S.getCharacterGearBonuses('cicada').equippedCount, 2);
+  const unequipAllRes = S.unequipAllCharacter('cicada');
+  assert.equal(unequipAllRes.count, 2);
+  assert.equal(S.getCharacterGearBonuses('cicada').equippedCount, 0);
 });
 
 test('BOSS 所在方向提示（畫面外邊緣夾取、距離、方向角與渲染無例外）', () => {
