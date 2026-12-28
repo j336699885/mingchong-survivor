@@ -452,7 +452,7 @@
             : sl.emoji;
           if (eq) {
             return (
-              '<button type="button" class="vault-slot dex-gear-slot filled' + (isActiveSlot ? ' active-slot' : '') +
+              '<button type="button" class="vault-slot dex-gear-slot filled rarity-border-' + eq.rarity + (isActiveSlot ? ' active-slot' : '') +
               '" data-dex-slot="' + sl.id + '" title="點擊更換或卸下「' + escapeHtml(sl.name) + '」">' +
               '<span class="rarity-badge rarity-' + eq.rarity + '" style="font-size:0.58rem;padding:1px 4px">' + eq.rarity + ' +' + eq.level + '</span>' +
               '<span class="vault-slot-icon">' + icon + '</span>' +
@@ -522,7 +522,7 @@
             ? '<button type="button" class="btn small secondary" data-dex-unequip="' + item.uid + '">卸下</button>'
             : '<button type="button" class="btn small primary" data-dex-equip="' + item.uid + '">' + (curEq ? '替換' : '裝備') + '</button>';
           return (
-            '<div class="dex-gear-cand' + (isEq ? ' is-equipped' : '') + '">' +
+            '<div class="dex-gear-cand rarity-border-' + item.rarity + (isEq ? ' is-equipped' : '') + '">' +
             icon +
             '<div class="dex-gear-cand-info">' +
             '<b><span class="rarity-badge rarity-' + item.rarity + '" style="font-size:0.62rem;padding:1px 5px">' + item.rarity + '</span> ' +
@@ -1129,7 +1129,7 @@
               ? MCS.Sprites.getEquipmentSvg(sl.id, eq.rarity, { size: 38 })
               : sl.emoji;
             return (
-              '<div class="vault-slot filled">' +
+              '<div class="vault-slot filled rarity-border-' + eq.rarity + '">' +
               '<span class="rarity-badge rarity-' + eq.rarity + '" style="font-size:0.62rem;padding:1px 5px">' + eq.rarity + ' +' + eq.level + '</span>' +
               '<span class="vault-slot-icon">' + slotIcon + '</span>' +
               '<b>' + escapeHtml(sl.name) + '</b>' +

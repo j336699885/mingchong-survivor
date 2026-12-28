@@ -1078,11 +1078,90 @@ button {
 .rarity-SSR { background: #d97706; }
 .rarity-UR { background: linear-gradient(135deg, #dc2626, #f59e0b); }
 
-.gacha-drop.rarity-border-N { border-color: #94a3b8; background: #f8fafc; }
-.gacha-drop.rarity-border-R { border-color: #38bdf8; background: #f0f9ff; }
-.gacha-drop.rarity-border-SR { border-color: #a855f7; background: #faf5ff; }
-.gacha-drop.rarity-border-SSR { border-color: #f59e0b; background: #fffbeb; }
-.gacha-drop.rarity-border-UR { border-color: #dc2626; background: linear-gradient(160deg, #fef2f2, #fef9c3); box-shadow: 0 0 12px rgba(239, 68, 68, 0.35); }
+@keyframes srAuraPulse {
+  0%, 100% { box-shadow: 0 0 8px rgba(168, 85, 247, 0.35), inset 0 0 6px rgba(192, 132, 252, 0.22); }
+  50% { box-shadow: 0 0 15px rgba(168, 85, 247, 0.6), inset 0 0 10px rgba(192, 132, 252, 0.38); }
+}
+
+@keyframes ssrAuraPulse {
+  0%, 100% { box-shadow: 0 0 10px rgba(245, 158, 11, 0.45), inset 0 0 8px rgba(252, 211, 77, 0.28); }
+  50% { box-shadow: 0 0 18px rgba(245, 158, 11, 0.78), inset 0 0 12px rgba(253, 224, 71, 0.48); }
+}
+
+@keyframes urAuraPulse {
+  0%, 100% {
+    border-color: #ef4444;
+    box-shadow: 0 0 12px rgba(239, 68, 68, 0.58), 0 0 22px rgba(245, 158, 11, 0.35), inset 0 0 10px rgba(254, 240, 138, 0.45);
+  }
+  50% {
+    border-color: #f59e0b;
+    box-shadow: 0 0 20px rgba(245, 158, 11, 0.85), 0 0 30px rgba(239, 68, 68, 0.55), inset 0 0 14px rgba(253, 224, 71, 0.65);
+  }
+}
+
+@keyframes rarityShimmer {
+  0% { transform: translateX(-160%) rotate(22deg); }
+  45%, 100% { transform: translateX(260%) rotate(22deg); }
+}
+
+.rarity-border-N,
+.rarity-border-R,
+.rarity-border-SR,
+.rarity-border-SSR,
+.rarity-border-UR {
+  position: relative;
+  overflow: hidden;
+  border-style: solid;
+}
+
+.rarity-border-N {
+  border-color: #94a3b8;
+  background: linear-gradient(160deg, #ffffff, #f8fafc);
+}
+
+.rarity-border-R {
+  border-color: #38bdf8;
+  background: linear-gradient(160deg, #ffffff, #e0f2fe);
+  box-shadow: 0 0 9px rgba(56, 189, 248, 0.38), inset 0 0 5px rgba(125, 211, 252, 0.25);
+}
+
+.rarity-border-SR {
+  border-color: #a855f7;
+  background: linear-gradient(160deg, #ffffff, #f3e8ff);
+  animation: srAuraPulse 2.6s ease-in-out infinite;
+}
+
+.rarity-border-SSR {
+  border-color: #f59e0b;
+  background: linear-gradient(155deg, #fffef8, #fef3c7);
+  animation: ssrAuraPulse 2.1s ease-in-out infinite;
+}
+
+.rarity-border-UR {
+  border-width: 2.5px;
+  border-color: #ef4444;
+  background: linear-gradient(150deg, #fff1f2, #fef9c3 55%, #ffe4e6);
+  animation: urAuraPulse 1.6s ease-in-out infinite;
+}
+
+.rarity-border-SSR::after,
+.rarity-border-UR::after {
+  content: '';
+  position: absolute;
+  top: -40%;
+  left: 0;
+  width: 42%;
+  height: 180%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.58), transparent);
+  animation: rarityShimmer 3.2s ease-in-out infinite;
+}
+
+.rarity-border-UR::after {
+  width: 50%;
+  background: linear-gradient(90deg, transparent, rgba(254, 240, 138, 0.72), rgba(255, 255, 255, 0.8), transparent);
+  animation-duration: 2.2s;
+}
 
 .equip-svg {
   display: block;
@@ -1215,15 +1294,9 @@ button {
 }
 
 .vault-card.is-equipped {
-  background: #fffbeb;
-  box-shadow: inset 0 0 0 1.5px #d97706;
+  outline: 2.5px solid #b45309;
+  outline-offset: -1px;
 }
-
-.vault-card.rarity-border-N { border-color: #94a3b8; }
-.vault-card.rarity-border-R { border-color: #38bdf8; }
-.vault-card.rarity-border-SR { border-color: #a855f7; }
-.vault-card.rarity-border-SSR { border-color: #f59e0b; }
-.vault-card.rarity-border-UR { border-color: #dc2626; }
 
 .vault-card-top {
   display: flex;
@@ -1340,7 +1413,8 @@ button {
 .dex-gear-slot.active-slot {
   border-style: solid;
   border-color: var(--teal);
-  box-shadow: 0 0 0 2px rgba(29, 138, 114, 0.28);
+  outline: 3px solid var(--teal);
+  outline-offset: 1px;
 }
 
 .dex-gear-slot .vault-slot-icon {
@@ -1384,8 +1458,8 @@ button {
 }
 
 .dex-gear-cand.is-equipped {
-  background: #fffbeb;
-  border-color: #d97706;
+  outline: 2px solid #d97706;
+  outline-offset: -1px;
 }
 
 .dex-gear-cand-info {
