@@ -21,8 +21,19 @@
       try {
         ctx = new AudioCtx();
         masterGain = ctx.createGain();
-        masterGain.gain.value = 0.5;
-        masterGain.connect(ctx.destination);
+        masterGain.gain.value = 0.92;
+        if (typeof ctx.createDynamicsCompressor === 'function') {
+          const limiter = ctx.createDynamicsCompressor();
+          limiter.threshold.value = -10;
+          limiter.knee.value = 12;
+          limiter.ratio.value = 4;
+          limiter.attack.value = 0.005;
+          limiter.release.value = 0.15;
+          masterGain.connect(limiter);
+          limiter.connect(ctx.destination);
+        } else {
+          masterGain.connect(ctx.destination);
+        }
         waveAnalyser = ctx.createAnalyser();
         waveAnalyser.fftSize = 256;
         waveAnalyser.connect(masterGain);
@@ -125,8 +136,8 @@
       bp.frequency.setValueAtTime(2400, t0);
       bp.Q.setValueAtTime(2.6, t0);
       g.gain.setValueAtTime(0.0001, t0);
-      g.gain.linearRampToValueAtTime(0.22, t0 + 0.14);
-      g.gain.setValueAtTime(0.2, t0 + 1.05);
+      g.gain.linearRampToValueAtTime(0.36, t0 + 0.14);
+      g.gain.setValueAtTime(0.32, t0 + 1.05);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
       osc.connect(bp);
       bp.connect(g);
@@ -135,22 +146,22 @@
       lfo.start(t0);
       osc.stop(t0 + dur + 0.04);
       lfo.stop(t0 + dur + 0.04);
-      noiseBurst(0, dur, 3600, 1.8, 0.09, dest);
+      noiseBurst(0, dur, 3600, 1.8, 0.18, dest);
       durationMs = 1500;
     } else if (callType === 'cricket') {
       // 黑龍仔蟋蟀：清脆前翅摩擦「唧唧—唧唧—唧唧」
       for (let grp = 0; grp < 3; grp++) {
         const base = grp * 0.42;
         for (let p = 0; p < 4; p++) {
-          tone(4150 + p * 70, base + p * 0.048, 0.038, 0.16, 'triangle', dest);
+          tone(4150 + p * 70, base + p * 0.048, 0.038, 0.3, 'triangle', dest);
         }
       }
       durationMs = 1350;
     } else if (callType === 'katydid') {
       // 紡織娘螽斯：像織布機般的沙沙刮弦
       for (let i = 0; i < 6; i++) {
-        noiseBurst(i * 0.21, 0.13, 5200 + (i % 2) * 500, 5.5, 0.28, dest);
-        tone(3400, i * 0.21, 0.09, 0.06, 'sine', dest);
+        noiseBurst(i * 0.21, 0.13, 5200 + (i % 2) * 500, 5.5, 0.45, dest);
+        tone(3400, i * 0.21, 0.09, 0.12, 'sine', dest);
       }
       durationMs = 1320;
     } else if (callType === 'bellcricket') {
@@ -163,8 +174,8 @@
       const count = Math.max(4, Math.min(10, Math.round(1.15 / interval)));
       for (let i = 0; i < count; i++) {
         const t = i * interval;
-        tone(baseFreq, t, 0.11, 0.16, 'sine', dest);
-        tone(baseFreq * 1.5, t + 0.008, 0.08, 0.05, 'triangle', dest);
+        tone(baseFreq, t, 0.11, 0.3, 'sine', dest);
+        tone(baseFreq * 1.5, t + 0.008, 0.08, 0.11, 'triangle', dest);
       }
       durationMs = Math.round(count * interval * 1000 + 200);
     } else if (callType === 'molecricket') {
@@ -179,15 +190,15 @@
       osc.frequency.setValueAtTime(1450, t0);
       lfo.type = 'square';
       lfo.frequency.setValueAtTime(22, t0);
-      lfoG.gain.setValueAtTime(0.14, t0);
-      g.gain.setValueAtTime(0.14, t0);
+      lfoG.gain.setValueAtTime(0.28, t0);
+      g.gain.setValueAtTime(0.28, t0);
       osc.connect(g);
       lfo.connect(lfoG);
       lfoG.connect(g.gain);
       const env = c.createGain();
       env.gain.setValueAtTime(0.0001, t0);
-      env.gain.linearRampToValueAtTime(0.9, t0 + 0.08);
-      env.gain.setValueAtTime(0.85, t0 + 1.0);
+      env.gain.linearRampToValueAtTime(0.95, t0 + 0.08);
+      env.gain.setValueAtTime(0.9, t0 + 1.0);
       env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
       g.connect(env);
       env.connect(dest);
@@ -199,8 +210,8 @@
     } else if (callType === 'locust') {
       // 台灣大蝗：後腿刮擦前翅的低音沙沙節奏
       for (let i = 0; i < 4; i++) {
-        noiseBurst(i * 0.29, 0.16, 1750, 2.2, 0.32, dest);
-        tone(680 + i * 25, i * 0.29, 0.11, 0.08, 'sawtooth', dest);
+        noiseBurst(i * 0.29, 0.16, 1750, 2.2, 0.52, dest);
+        tone(680 + i * 25, i * 0.29, 0.11, 0.15, 'sawtooth', dest);
       }
       durationMs = 1250;
     } else if (callType === 'kingcricket') {
@@ -208,7 +219,7 @@
       for (let grp = 0; grp < 3; grp++) {
         const base = grp * 0.44;
         for (let p = 0; p < 5; p++) {
-          tone(2880 + p * 40, base + p * 0.046, 0.044, 0.2, 'sawtooth', dest);
+          tone(2880 + p * 40, base + p * 0.046, 0.044, 0.34, 'sawtooth', dest);
         }
       }
       durationMs = 1400;
@@ -216,8 +227,8 @@
       // 薄翅蟬：清透如玻璃風鈴的雙音共鳴
       const notes = [3135, 3520, 3951, 3520, 4186];
       notes.forEach((f, i) => {
-        tone(f, i * 0.18, 0.45, 0.12, 'sine', dest);
-        tone(f * 2, i * 0.18, 0.24, 0.03, 'triangle', dest);
+        tone(f, i * 0.18, 0.45, 0.25, 'sine', dest);
+        tone(f * 2, i * 0.18, 0.24, 0.07, 'triangle', dest);
       });
       durationMs = 1350;
     }
@@ -248,7 +259,7 @@
     if (now - lastGemAt < 55) return;
     lastGemAt = now;
     const freq = PENTA[(combo || 0) % PENTA.length];
-    tone(freq, 0, 0.11, 0.12, 'triangle');
+    tone(freq, 0, 0.11, 0.22, 'triangle');
   }
 
   function playHit() {
@@ -256,63 +267,63 @@
     const now = Date.now();
     if (now - lastHitAt < 65) return;
     lastHitAt = now;
-    noiseBurst(0, 0.045, 1100, 1.5, 0.12);
-    tone(190, 0, 0.05, 0.08, 'square');
+    noiseBurst(0, 0.045, 1100, 1.5, 0.22);
+    tone(190, 0, 0.05, 0.15, 'square');
   }
 
   function playPlayerHurt() {
     if (!sfxEnabled()) return;
-    tone(240, 0, 0.14, 0.22, 'sawtooth');
-    tone(150, 0.06, 0.18, 0.18, 'sawtooth');
+    tone(240, 0, 0.14, 0.36, 'sawtooth');
+    tone(150, 0.06, 0.18, 0.3, 'sawtooth');
   }
 
   function playLevelUp() {
     if (!sfxEnabled()) return;
     [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
-      tone(f, i * 0.075, 0.24, 0.18, 'triangle');
+      tone(f, i * 0.075, 0.24, 0.32, 'triangle');
     });
   }
 
   function playEvolve() {
     if (!sfxEnabled()) return;
     [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.5].forEach((f, i) => {
-      tone(f, i * 0.09, 0.45, 0.2, 'triangle');
-      tone(f * 0.5, i * 0.09, 0.4, 0.1, 'sine');
+      tone(f, i * 0.09, 0.45, 0.36, 'triangle');
+      tone(f * 0.5, i * 0.09, 0.4, 0.2, 'sine');
     });
   }
 
   function playChest() {
     if (!sfxEnabled()) return;
     [587.33, 739.99, 880, 1174.66].forEach((f, i) => {
-      tone(f, i * 0.08, 0.3, 0.18, 'sine');
+      tone(f, i * 0.08, 0.3, 0.32, 'sine');
     });
   }
 
   function playBossWarn() {
     if (!sfxEnabled()) return;
     for (let i = 0; i < 2; i++) {
-      tone(220, i * 0.32, 0.24, 0.22, 'sawtooth');
-      tone(277.18, i * 0.32 + 0.06, 0.22, 0.14, 'sawtooth');
+      tone(220, i * 0.32, 0.24, 0.38, 'sawtooth');
+      tone(277.18, i * 0.32 + 0.06, 0.22, 0.26, 'sawtooth');
     }
   }
 
   function playVictory() {
     if (!sfxEnabled()) return;
     [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5].forEach((f, i) => {
-      tone(f, i * 0.12, 0.4, 0.2, 'triangle');
+      tone(f, i * 0.12, 0.4, 0.35, 'triangle');
     });
   }
 
   function playGameOver() {
     if (!sfxEnabled()) return;
     [392, 349.23, 329.63, 261.63].forEach((f, i) => {
-      tone(f, i * 0.16, 0.34, 0.18, 'triangle');
+      tone(f, i * 0.16, 0.34, 0.32, 'triangle');
     });
   }
 
   function playClick() {
     if (!sfxEnabled()) return;
-    tone(740, 0, 0.055, 0.09, 'sine');
+    tone(740, 0, 0.055, 0.18, 'sine');
   }
 
   // 輕柔夏夜馬林巴五聲音階背景旋律
@@ -327,8 +338,8 @@
       const idx = bgmStep % BGM_MELODY.length;
       const m = BGM_MELODY[idx];
       const b = BGM_BASS[idx];
-      if (m > 0) tone(m, 0, 0.28, 0.045, 'sine');
-      if (b > 0) tone(b, 0, 0.42, 0.05, 'triangle');
+      if (m > 0) tone(m, 0, 0.28, 0.14, 'sine');
+      if (b > 0) tone(b, 0, 0.42, 0.15, 'triangle');
       bgmStep += 1;
     }, 340);
   }
