@@ -59,6 +59,9 @@
     let quizFeedback = null;
     let bellTempC = 25;
     let recipesReturnToPause = false;
+    let guideSlideIdx = 0;
+    let guideReturnToPause = false;
+    const GUIDE_SEEN_KEY = 'mcs_guide_seen_v1';
     let gachaPool = 'insect'; // 'insect' | 'equip'
     let vaultCharId = null;
     let vaultSort = 'obtained_desc';
@@ -88,7 +91,7 @@
     function hideAllModals() {
       const ids = [
         'scr-levelup', 'scr-chest', 'scr-five-evo', 'scr-bugdex', 'scr-upgrades',
-        'scr-gacha', 'scr-vault', 'scr-achievements', 'scr-pause', 'scr-result', 'scr-login', 'scr-recipes', 'scr-leaderboard', 'scr-confirm',
+        'scr-gacha', 'scr-vault', 'scr-achievements', 'scr-pause', 'scr-result', 'scr-login', 'scr-recipes', 'scr-leaderboard', 'scr-confirm', 'scr-guide',
       ];
       for (const id of ids) {
         const el = $(id);
@@ -1683,6 +1686,208 @@
       }).join('');
     }
 
+    // 簡報式遊玩介紹導覽（初次進入自動顯示／主選單／暫停皆可開啟）
+    function getGuideSlides() {
+      const SP = MCS.Sprites;
+      const ch = (id, label) => ({
+        html: SP && SP.getCharacterIconHtml ? SP.getCharacterIconHtml(id, { size: 54 }) : '🦗',
+        label,
+      });
+      const wp = (id, evolved, label) => ({
+        html: SP && SP.getWeaponIconHtml ? SP.getWeaponIconHtml(id, evolved, { size: 48 }) : '🎵',
+        label,
+      });
+      const ps = (id, label) => ({
+        html: SP && SP.getPassiveIconHtml ? SP.getPassiveIconHtml(id, { size: 46 }) : '✨',
+        label,
+      });
+      const pr = (kind, label) => ({
+        html: SP && SP.getPropIconHtml ? SP.getPropIconHtml(kind, { size: 46 }) : '🎁',
+        label,
+      });
+      const eq = (slotId, rarity, label) => ({
+        html: renderEquipIcon(slotId, rarity, 48) || '⚔️',
+        label,
+      });
+
+      return [
+        {
+          badge: '第 1 頁｜基礎操作',
+          title: '🎹 專心走位閃避・角色會自動演奏攻擊！',
+          visuals: [
+            ch('cricket', '出戰夥伴'),
+            { op: '➜' },
+            wp('sonic_ring', false, '自動音浪攻擊'),
+            { op: '•' },
+            wp('note_shot', false, '多招自動連發'),
+          ],
+          points: [
+            '<b>電腦操作</b>：使用 <b>WASD</b> 或 <b>方向鍵</b> 控制移動方向；不用按任何攻擊鍵。',
+            '<b>手機／滑鼠操作</b>：在遊戲畫面任意處按住拖曳，就能透過虛擬搖桿自由走位。',
+            '遊戲進行時點右上角 <b>⏸ 暫停</b> 或按 <b>Esc / P</b>，可隨時查看目前招式傷害與角色數值！',
+          ],
+        },
+        {
+          badge: '第 2 頁｜升級與金色進化',
+          title: '🌟 收集音符晶石・配對合出金色大合奏！',
+          visuals: [
+            pr('xp_green', '音符經驗'),
+            { op: '➜' },
+            wp('earth_drum', false, '主動 Lv.5'),
+            { op: '+' },
+            ps('p_area', '配對被動'),
+            { op: '=' },
+            wp('earth_drum', true, '金色大合奏'),
+          ],
+          points: [
+            '拾取地上綠／金晶石升級，每次可從三張卡片挑選強化，最多攜帶 <b>5 種主動 ＋ 5 種被動</b>。',
+            '將主動招式升到 <b>Lv.5</b> 且持有它的<b>配對被動</b>，下次升級或撿寶箱就會觸發「🌟 金色大合奏進化」！',
+            '一場內集齊全部 <b>5 種金色進化招式</b>，還會立即播放專屬的「五金合奏・夏夜大滿貫」紀念動畫！',
+          ],
+        },
+        {
+          badge: '第 3 頁｜地圖紅燈籠與 Boss 寶箱',
+          title: '🏮 打破夏夜紅燈籠・搶拿強力補給！',
+          visuals: [
+            pr('lantern', '打爆紅燈籠'),
+            { op: '➜' },
+            pr('heal', '回復愛心'),
+            pr('magnet', '全圖吸金'),
+            pr('bomb', '清場炸彈'),
+            pr('chest', 'Boss 寶箱'),
+          ],
+          points: [
+            '森林各處會亮起可破壞的<b>夏夜紅燈籠</b>，打爆有機會掉出補血愛心、吸金磁鐵、清場炸彈或金音幣。',
+            '每分鐘都有<b>菁英或森林 Boss</b> 登場，畫面邊緣會有方向箭頭提示位置！',
+            '擊倒 Boss 掉落的<b>金色樂譜寶箱</b>，開啟能直接連抽升級或瞬間完成進化！',
+          ],
+        },
+        {
+          badge: '第 4 頁｜10 分鐘挑戰與快捷鍵',
+          title: '⏱️ 衝刺 10:00 決戰・快捷操作超順手！',
+          visuals: [
+            ch('kingcricket', '挑戰 10:00'),
+            { op: '➜' },
+            pr('xp_gold', '大量經驗'),
+            { op: '•' },
+            pr('coin', '累積金音幣'),
+          ],
+          points: [
+            '存活滿 <b>5:00</b> 擊退森林指揮官即算通關；撐到 <b>10:00</b> 會登場「寂靜夜神」，比拼誰打出的 Boss 傷害最高！',
+            '<b>鍵盤快捷鍵</b>：升級選卡／領寶箱按 <b>1 / 2 / 3</b>、重骰卡片按 <b>R</b>、暫停按 <b>Esc / P</b>。',
+            '升級三選一與寶箱連開時都已支援快速連按，不會再誤觸或遺漏進化卡片。',
+          ],
+        },
+        {
+          badge: '第 5 頁｜養成強化與班級排行',
+          title: '🎒 抽夥伴、配裝備・登入衝刺各年級榜單！',
+          visuals: [
+            ch('pinghe_gold', '28 位角色'),
+            eq('weapon', 'UR', '7 部位裝備'),
+            { op: '+' },
+            pr('coin', '永久強化'),
+          ],
+          points: [
+            '回主選單可用金音幣升級「✨ 樂團永久強化」、到「🎁 夏夜扭蛋屋」抽新夥伴與 7 部位專屬裝備。',
+            '在「🦗 鳴蟲夥伴＆圖鑑」可試聽真實蟲鳴、玩鈴蟲氣溫計，也能直接幫角色穿脫裝備提升戰力！',
+            '記得點左上角使用 <b>5 位數班級座號（例：50101，密碼 0000）</b>登入，雲端同步存檔並挑戰各年級排行榜！',
+          ],
+        },
+      ];
+    }
+
+    function markGuideSeen() {
+      try {
+        if (root.localStorage) root.localStorage.setItem(GUIDE_SEEN_KEY, '1');
+      } catch (_) {}
+    }
+
+    function shouldShowFirstVisitGuide() {
+      try {
+        return Boolean(root.localStorage && !root.localStorage.getItem(GUIDE_SEEN_KEY));
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function renderGuideSlide() {
+      const slides = getGuideSlides();
+      const total = slides.length;
+      guideSlideIdx = Math.max(0, Math.min(total - 1, guideSlideIdx));
+      const cur = slides[guideSlideIdx];
+
+      if ($('guide-step-pill')) {
+        $('guide-step-pill').textContent = (guideSlideIdx + 1) + ' / ' + total;
+      }
+      if ($('guide-progress-fill')) {
+        $('guide-progress-fill').style.width = Math.round(((guideSlideIdx + 1) / total) * 100) + '%';
+      }
+
+      const stage = $('guide-slide-stage');
+      if (stage) {
+        const visualHtml = cur.visuals
+          .map((v) => {
+            if (v.op) return '<span class="guide-visual-op">' + escapeHtml(v.op) + '</span>';
+            return '<div class="guide-visual-chip">' + v.html + '<span>' + escapeHtml(v.label) + '</span></div>';
+          })
+          .join('');
+        stage.innerHTML =
+          '<div class="guide-slide-head">' +
+          '<span class="guide-slide-badge">' + escapeHtml(cur.badge) + '</span>' +
+          '<h3>' + escapeHtml(cur.title) + '</h3>' +
+          '</div>' +
+          '<div class="guide-visual-row">' + visualHtml + '</div>' +
+          '<ul class="guide-points">' +
+          cur.points.map((p) => '<li>' + p + '</li>').join('') +
+          '</ul>';
+      }
+
+      const dotsEl = $('guide-dots');
+      if (dotsEl) {
+        dotsEl.innerHTML = slides
+          .map(
+            (_, i) =>
+              '<button type="button" class="guide-dot' + (i === guideSlideIdx ? ' active' : '') +
+              '" data-guide-dot="' + i + '" aria-label="第 ' + (i + 1) + ' 頁"></button>'
+          )
+          .join('');
+        dotsEl.querySelectorAll('button[data-guide-dot]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            MCS.Audio.playClick();
+            guideSlideIdx = Number(btn.dataset.guideDot) || 0;
+            renderGuideSlide();
+          });
+        });
+      }
+
+      if ($('btn-guide-prev')) {
+        $('btn-guide-prev').disabled = guideSlideIdx === 0;
+      }
+      if ($('btn-guide-next')) {
+        $('btn-guide-next').textContent = guideSlideIdx >= total - 1
+          ? (guideReturnToPause ? '✔ 看完了，返回暫停' : '🎉 懂了，開始演奏！')
+          : '下一頁 ▶';
+      }
+    }
+
+    function openGuide(fromPause, startIndex) {
+      guideReturnToPause = Boolean(fromPause);
+      guideSlideIdx = Number.isFinite(Number(startIndex)) ? Number(startIndex) : 0;
+      renderGuideSlide();
+      if ($('scr-guide')) $('scr-guide').classList.remove('hidden');
+    }
+
+    function closeGuide() {
+      markGuideSeen();
+      if ($('scr-guide')) $('scr-guide').classList.add('hidden');
+      if (guideReturnToPause) {
+        guideReturnToPause = false;
+        if ($('scr-pause')) $('scr-pause').classList.remove('hidden');
+      } else {
+        refreshMenu();
+      }
+    }
+
     // 排行榜（本日 / 本週 / 本月）
     function formatResetCountdown(nextResetMs, period) {
       const diff = Math.max(0, nextResetMs - Date.now());
@@ -2250,6 +2455,13 @@
       }
       $('btn-open-ach').addEventListener('click', () => { MCS.Audio.unlock(); MCS.Audio.playClick(); openAchievements(); });
       $('btn-open-recipes').addEventListener('click', () => { MCS.Audio.unlock(); MCS.Audio.playClick(); openRecipes(false); });
+      if ($('btn-open-guide')) {
+        $('btn-open-guide').addEventListener('click', () => {
+          MCS.Audio.unlock();
+          MCS.Audio.playClick();
+          openGuide(false, 0);
+        });
+      }
       if ($('btn-open-leaderboard')) {
         $('btn-open-leaderboard').addEventListener('click', () => {
           MCS.Audio.unlock();
@@ -2297,6 +2509,42 @@
         $('scr-pause').classList.add('hidden');
         openRecipes(true);
       });
+      if ($('btn-pause-guide')) {
+        $('btn-pause-guide').addEventListener('click', () => {
+          MCS.Audio.unlock();
+          MCS.Audio.playClick();
+          $('scr-pause').classList.add('hidden');
+          openGuide(true, 0);
+        });
+      }
+      if ($('btn-guide-prev')) {
+        $('btn-guide-prev').addEventListener('click', () => {
+          MCS.Audio.playClick();
+          if (guideSlideIdx > 0) {
+            guideSlideIdx -= 1;
+            renderGuideSlide();
+          }
+        });
+      }
+      if ($('btn-guide-next')) {
+        $('btn-guide-next').addEventListener('click', () => {
+          MCS.Audio.unlock();
+          MCS.Audio.playClick();
+          const total = getGuideSlides().length;
+          if (guideSlideIdx < total - 1) {
+            guideSlideIdx += 1;
+            renderGuideSlide();
+          } else {
+            closeGuide();
+          }
+        });
+      }
+      if ($('btn-guide-close')) {
+        $('btn-guide-close').addEventListener('click', () => {
+          MCS.Audio.playClick();
+          closeGuide();
+        });
+      }
       $('btn-recipes-close').addEventListener('click', () => {
         MCS.Audio.playClick();
         $('scr-recipes').classList.add('hidden');
@@ -2552,6 +2800,24 @@
             : e.key === '3' || e.code === 'Digit3' || e.code === 'Numpad3'
               ? 3
               : 0;
+
+        if ($('scr-guide') && !$('scr-guide').classList.contains('hidden')) {
+          if ((e.code === 'ArrowLeft' || e.key === 'ArrowLeft') && !e.repeat) {
+            e.preventDefault();
+            if (guideSlideIdx > 0) {
+              guideSlideIdx -= 1;
+              renderGuideSlide();
+            }
+          } else if ((e.code === 'ArrowRight' || e.key === 'ArrowRight') && !e.repeat) {
+            e.preventDefault();
+            if ($('btn-guide-next')) $('btn-guide-next').click();
+          } else if ((e.code === 'Escape' || e.code === 'Enter') && !e.repeat) {
+            e.preventDefault();
+            if (e.code === 'Escape') closeGuide();
+            else if ($('btn-guide-next')) $('btn-guide-next').click();
+          }
+          return;
+        }
 
         if (!$('scr-five-evo').classList.contains('hidden')) {
           const shownSec = fiveEvoState
@@ -2824,6 +3090,8 @@
       showChest,
       showFiveEvo,
       showResult,
+      openGuide,
+      shouldShowFirstVisitGuide,
       bindEvents,
       destroy: () => {
         if (menuAnimId !== null) root.cancelAnimationFrame(menuAnimId);

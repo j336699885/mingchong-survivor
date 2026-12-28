@@ -1441,6 +1441,19 @@ test('集齊五種金色之招式後觸發大合奏特殊動畫（升級與寶�
   assert.equal(fiveEventsB.length, 1, '同一局內集齊 5 金後不應重複彈出動畫');
 });
 
+test('簡報式遊玩介紹導覽（首次自動彈出、主選單與暫停頁皆有按鈕且可正常關閉返回）', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.ok(html.includes('id="scr-guide"'), '應存在導覽彈窗 #scr-guide');
+  assert.ok(html.includes('id="btn-open-guide"'), '主選單應有遊玩介紹按鈕 #btn-open-guide');
+  assert.ok(html.includes('id="btn-pause-guide"'), '暫停畫面應有簡易玩法介紹按鈕 #btn-pause-guide');
+
+  const uiJs = fs.readFileSync(path.join(ROOT, 'js/ui.js'), 'utf8');
+  const mainJs = fs.readFileSync(path.join(ROOT, 'js/main.js'), 'utf8');
+  assert.ok(uiJs.includes('shouldShowFirstVisitGuide'), 'ui.js 應具備首次造訪偵測函式');
+  assert.ok(uiJs.includes('mcs_guide_seen_v1'), 'ui.js 應以 localStorage 記錄已看過導覽');
+  assert.ok(mainJs.includes('shouldShowFirstVisitGuide'), 'main.js 應於初次進入時顯示導覽');
+});
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n結果：${results.length - failed.length}/${results.length} 通過`);
 if (failed.length > 0) process.exit(1);

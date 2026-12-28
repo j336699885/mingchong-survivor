@@ -24,6 +24,9 @@
     ui = MCS.UI.createUI(engine);
     ui.bindEvents();
     ui.showScreen('menu');
+    if (ui.shouldShowFirstVisitGuide && ui.shouldShowFirstVisitGuide()) {
+      ui.openGuide(false, 0);
+    }
 
     engine.bindInput();
     engine.startLoop();

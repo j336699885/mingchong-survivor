@@ -10,16 +10,16 @@
   <meta property="og:description" content="28 位鳴蟲與江湖蟀王夥伴、14 種招式與金色大合奏進化、鳴蟲發聲圖鑑與鈴蟲氣溫計，點開就能直接玩！" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2312362b'/%3E%3Ccircle cx='32' cy='34' r='18' fill='%23ffd166' stroke='%23173b2e' stroke-width='3'/%3E%3Ctext x='32' y='42' font-size='26' text-anchor='middle'%3E%E2%99%AA%3C/text%3E%3C/svg%3E" />
   <title>鳴蟲倖存者：夏夜大合奏</title>
-  <link rel="stylesheet" href="css/style.css?v=20261229a" />
-  <script defer src="js/data.js?v=20261229a"></script>
-  <script defer src="js/storage.js?v=20261229a"></script>
-  <script defer src="js/cloud-config.js?v=20261229a"></script>
-  <script defer src="js/auth.js?v=20261229a"></script>
-  <script defer src="js/audio.js?v=20261229a"></script>
-  <script defer src="js/sprites.js?v=20261229a"></script>
-  <script defer src="js/engine.js?v=20261229a"></script>
-  <script defer src="js/ui.js?v=20261229a"></script>
-  <script defer src="js/main.js?v=20261229a"></script>
+  <link rel="stylesheet" href="css/style.css?v=20261229b" />
+  <script defer src="js/data.js?v=20261229b"></script>
+  <script defer src="js/storage.js?v=20261229b"></script>
+  <script defer src="js/cloud-config.js?v=20261229b"></script>
+  <script defer src="js/auth.js?v=20261229b"></script>
+  <script defer src="js/audio.js?v=20261229b"></script>
+  <script defer src="js/sprites.js?v=20261229b"></script>
+  <script defer src="js/engine.js?v=20261229b"></script>
+  <script defer src="js/ui.js?v=20261229b"></script>
+  <script defer src="js/main.js?v=20261229b"></script>
 </head>
 <body>
   <canvas id="game-canvas" aria-label="鳴蟲倖存者遊戲畫面"></canvas>
@@ -102,6 +102,10 @@
           <button type="button" class="menu-tile" id="btn-open-leaderboard">
             <b>🏆 夏夜排行榜</b>
             <small>本日／本週／本月・各年級分開排行</small>
+          </button>
+          <button type="button" class="menu-tile" id="btn-open-guide">
+            <b>🧭 遊玩介紹</b>
+            <small>簡報導覽・進化規則・快捷操作</small>
           </button>
         </div>
 
@@ -406,6 +410,7 @@
       <p class="muted" style="font-size:0.82rem;margin:10px 0 0">操作：電腦 WASD / 方向鍵｜Esc / P 暫停與繼續｜手機或滑鼠在畫面任意處拖曳移動</p>
       <div class="pause-actions-row">
         <button type="button" class="btn primary big" id="btn-resume">▶ 繼續演奏</button>
+        <button type="button" class="btn secondary" id="btn-pause-guide">🧭 簡易玩法介紹</button>
         <button type="button" class="btn secondary" id="btn-pause-recipes">📖 查看技能合成表</button>
         <button type="button" class="btn gold" id="btn-pause-restart">重新開始（結算本輪金音幣）</button>
         <button type="button" class="btn secondary" id="btn-pause-menu">結束本輪並結算金音幣</button>
@@ -527,6 +532,29 @@
         <button type="button" class="btn danger big" id="btn-confirm-ok">確定分解</button>
         <button type="button" class="btn secondary big" id="btn-confirm-cancel">取消</button>
       </div>
+    </div>
+  </section>
+
+  <!-- ===== 簡報式遊玩介紹導覽（初次進入自動顯示／主選單／暫停皆可開啟） ===== -->
+  <section id="scr-guide" class="modal modal-top hidden" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">
+    <div class="modal-box guide-box">
+      <div class="modal-head">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <h2 id="guide-modal-title" style="margin:0">🧭 鳴蟲倖存者・玩法簡報導覽</h2>
+          <span class="guide-step-pill" id="guide-step-pill">1 / 5</span>
+        </div>
+        <button type="button" class="btn small secondary" id="btn-guide-close" aria-label="關閉導覽">✕ 關閉</button>
+      </div>
+
+      <div class="guide-progress-bar"><i id="guide-progress-fill"></i></div>
+      <div id="guide-slide-stage" class="guide-slide-stage"></div>
+
+      <div class="guide-footer">
+        <button type="button" class="btn secondary" id="btn-guide-prev">◀ 上一頁</button>
+        <div id="guide-dots" class="guide-dots" aria-label="導覽頁碼"></div>
+        <button type="button" class="btn primary" id="btn-guide-next">下一頁 ▶</button>
+      </div>
+      <p class="muted guide-key-hint">提示：可使用鍵盤 <b>← / →</b> 切換簡報頁面，按 <b>Esc</b> 關閉導覽</p>
     </div>
   </section>
 
