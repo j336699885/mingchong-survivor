@@ -73,6 +73,7 @@
     let menuAnimId = null;
     let bossBannerTimer = null;
     let lastLevelChoices = null;
+    let fiveEvoState = null;
     let pendingConfirmFn = null;
 
     function showToast(msg) {
@@ -86,7 +87,7 @@
 
     function hideAllModals() {
       const ids = [
-        'scr-levelup', 'scr-chest', 'scr-bugdex', 'scr-upgrades',
+        'scr-levelup', 'scr-chest', 'scr-five-evo', 'scr-bugdex', 'scr-upgrades',
         'scr-gacha', 'scr-vault', 'scr-achievements', 'scr-pause', 'scr-result', 'scr-login', 'scr-recipes', 'scr-leaderboard', 'scr-confirm',
       ];
       for (const id of ids) {
@@ -94,6 +95,7 @@
         if (el) el.classList.add('hidden');
       }
       pendingConfirmFn = null;
+      fiveEvoState = null;
       const banner = $('boss-banner');
       if (banner) banner.classList.add('hidden');
       clearTimeout(bossBannerTimer);
@@ -305,7 +307,196 @@
         }
       }
 
+      // 五種金色招式集齊大合奏動畫
+      const fiveCanvas = $('five-evo-canvas');
+      if (fiveCanvas && $('scr-five-evo') && !$('scr-five-evo').classList.contains('hidden') && fiveEvoState) {
+        drawFiveEvoCanvas(fiveCanvas, t, fiveEvoState);
+      }
+
       menuAnimId = root.requestAnimationFrame(drawPreviewLoops);
+    }
+
+    function drawFiveEvoCanvas(canvas, t, anim) {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const D = MCS.Data;
+      const w = canvas.width;
+      const h = canvas.height;
+      const cx = w / 2;
+      const cy = h / 2 + 4;
+      const el = Math.max(0, t - anim.startedAt);
+
+      // 夏夜星空底景
+      const bg = ctx.createRadialGradient(cx, cy, 12, cx, cy, w * 0.65);
+      bg.addColorStop(0, '#22543d');
+      bg.addColorStop(0.55, '#113025');
+      bg.addColorStop(1, '#081711');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      // 閃爍星點與飄浮音符
+      for (let i = 0; i < 24; i++) {
+        const sx = ((i * 97 + 41) % (w - 20)) + 10;
+        const sy = ((i * 53 + 23) % (h - 20)) + 10;
+        const tw = 0.25 + 0.65 * (0.5 + 0.5 * Math.sin(t * 3.2 + i * 1.3));
+        ctx.fillStyle = i % 3 === 0 ? `rgba(254, 240, 138, ${tw})` : `rgba(167, 243, 208, ${tw * 0.75})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, (i % 2) + 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 階段一：雙層金色合奏五芒星陣展開 (0.0s -> 0.8s)
+      const ringProg = Math.min(1, el / 0.7);
+      const easeRing = 1 - Math.pow(1 - ringProg, 3);
+      const outerR = 104 * easeRing;
+      const innerR = 64 * easeRing;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(t * 0.28);
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.5)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, outerR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.75)';
+      ctx.beginPath();
+      ctx.arc(0, 0, outerR + 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 五角星連線
+      const pts = [];
+      for (let i = 0; i < 5; i++) {
+        const ang = -Math.PI / 2 + (i * Math.PI * 2) / 5;
+        pts.push({ x: Math.cos(ang) * outerR, y: Math.sin(ang) * outerR });
+      }
+      if (easeRing > 0.15) {
+        ctx.strokeStyle = 'rgba(255, 209, 102, 0.36)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let i = 0; i < 5; i++) {
+          const a = pts[i];
+          const b = pts[(i + 2) % 5];
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 五行金色共鳴匯聚光束 (el >= 1.95s)
+      const beamAlpha = el >= 1.95 ? Math.min(1, (el - 1.95) / 0.55) : 0;
+      const rotBase = t * 0.28;
+      const dockedPts = [];
+      for (let i = 0; i < 5; i++) {
+        const ang = rotBase - Math.PI / 2 + (i * Math.PI * 2) / 5;
+        dockedPts.push({ x: cx + Math.cos(ang) * outerR, y: cy + Math.sin(ang) * outerR });
+      }
+      if (beamAlpha > 0) {
+        ctx.save();
+        for (let i = 0; i < 5; i++) {
+          const pt = dockedPts[i];
+          const grad = ctx.createLinearGradient(pt.x, pt.y, cx, cy);
+          grad.addColorStop(0, `rgba(254, 240, 138, ${0.85 * beamAlpha})`);
+          grad.addColorStop(1, `rgba(245, 158, 11, ${0.25 * beamAlpha})`);
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 3.5 + Math.sin(t * 9 + i) * 1.2;
+          ctx.beginPath();
+          ctx.moveTo(pt.x, pt.y);
+          ctx.lineTo(cx, cy);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 中央鳴蟲主角金色氣場
+      const heroGlowR = innerR + 18 + Math.sin(t * 6) * 5;
+      const heroGlow = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(12, heroGlowR));
+      heroGlow.addColorStop(0, `rgba(254, 240, 138, ${0.42 + beamAlpha * 0.3})`);
+      heroGlow.addColorStop(0.65, 'rgba(255, 209, 102, 0.16)');
+      heroGlow.addColorStop(1, 'rgba(255, 209, 102, 0)');
+      ctx.fillStyle = heroGlow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(12, heroGlowR), 0, Math.PI * 2);
+      ctx.fill();
+
+      if (MCS.Sprites && MCS.Sprites.drawInsect) {
+        MCS.Sprites.drawInsect(ctx, anim.insectId, cx, cy, 2.25, t, { shadow: false });
+      }
+
+      // 階段二：五枚金色大合奏招式逐一飛入定位 (0.45s + i * 0.28s)
+      const count = Math.min(5, anim.ids.length);
+      for (let i = 0; i < count; i++) {
+        const wId = anim.ids[i];
+        const def = D.WEAPON_MAP[wId];
+        const enterStart = 0.42 + i * 0.26;
+        const flyP = Math.max(0, Math.min(1, (el - enterStart) / 0.42));
+        if (flyP <= 0) continue;
+        const ease = 1 - Math.pow(1 - flyP, 3);
+        const targetPt = dockedPts[i];
+        const startX = cx + Math.cos(-Math.PI / 2 + (i * Math.PI * 2) / 5) * 260;
+        const startY = cy + Math.sin(-Math.PI / 2 + (i * Math.PI * 2) / 5) * 210;
+        const px = startX + (targetPt.x - startX) * ease;
+        const py = startY + (targetPt.y - startY) * ease;
+
+        // 剛落地脈衝光圈
+        const settleAge = el - (enterStart + 0.42);
+        if (settleAge >= 0 && settleAge < 0.6) {
+          const sr = 22 + settleAge * 58;
+          ctx.strokeStyle = `rgba(254, 240, 138, ${Math.max(0, 1 - settleAge / 0.6)})`;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(px, py, sr, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // 徽章底圓
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.fillStyle = '#fef08a';
+        ctx.strokeStyle = '#b45309';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        const img = anim.imgs[wId];
+        if (img && img.complete && img.naturalWidth > 0) {
+          ctx.drawImage(img, -17, -17, 34, 34);
+        } else {
+          ctx.font = '20px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(def ? def.emoji : '🌟', 0, 1);
+        }
+        ctx.restore();
+      }
+
+      // 階段三：大合奏完成瞬間金白閃耀波 (2.1s -> 2.8s)
+      if (el >= 2.1 && el <= 2.95) {
+        const flashT = (el - 2.1) / 0.85;
+        const waveR = 24 + flashT * 260;
+        ctx.strokeStyle = `rgba(254, 249, 195, ${Math.max(0, (1 - flashT) * 0.9)})`;
+        ctx.lineWidth = 6 * (1 - flashT * 0.6);
+        ctx.beginPath();
+        ctx.arc(cx, cy, waveR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // 飄浮動態音符裝飾
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'center';
+      for (let m = 0; m < 6; m++) {
+        const ang = t * 1.4 + (m * Math.PI) / 3;
+        const mx = cx + Math.cos(ang) * (outerR + 36);
+        const my = cy + Math.sin(ang) * (outerR * 0.78 + 20) + Math.sin(t * 4 + m) * 4;
+        ctx.fillStyle = m % 2 === 0 ? '#fde047' : '#80ed99';
+        ctx.fillText(m % 2 === 0 ? '♪' : '♫', mx, my);
+      }
     }
 
     // 局內 HUD 更新
@@ -439,6 +630,55 @@
         .join('');
       $('chest-coins').textContent = '+' + chestRes.coins + ' 金音幣';
       $('scr-chest').classList.remove('hidden');
+    }
+
+    // 集齊五種金色進化招式・特殊大合奏動畫彈窗
+    function showFiveEvo(evolvedIds) {
+      const D = MCS.Data;
+      const SP = MCS.Sprites;
+      const st = engine.getState ? engine.getState() : null;
+      const ids = (Array.isArray(evolvedIds) && evolvedIds.length > 0
+        ? evolvedIds
+        : (st ? st.weapons.filter((w) => w.evolved).map((w) => w.id) : [])
+      ).slice(0, D.MAX_WEAPON_SLOTS);
+
+      const imgs = {};
+      if (typeof Image !== 'undefined' && SP && SP.getWeaponIconUrl) {
+        for (const id of ids) {
+          const im = new Image();
+          im.decoding = 'async';
+          im.src = SP.getWeaponIconUrl(id, true);
+          imgs[id] = im;
+        }
+      }
+      fiveEvoState = {
+        ids,
+        startedAt: (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000,
+        insectId: st ? st.insectId : MCS.Storage.get().selectedInsect,
+        imgs,
+      };
+
+      const listEl = $('five-evo-list');
+      if (listEl) {
+        listEl.innerHTML = ids
+          .map((id) => {
+            const def = D.WEAPON_MAP[id];
+            if (!def) return '';
+            const icon = SP && SP.getWeaponIconHtml
+              ? SP.getWeaponIconHtml(id, true, { size: 40, fallback: '🌟' })
+              : '🌟';
+            return (
+              '<div class="five-evo-pill">' +
+              icon +
+              '<b>' + escapeHtml(def.evolution.name) + '</b>' +
+              '</div>'
+            );
+          })
+          .join('');
+      }
+      if ($('scr-five-evo')) {
+        $('scr-five-evo').classList.remove('hidden');
+      }
     }
 
     // 鳴蟲圖鑑＆夥伴選擇（含發聲原理 + Web Audio 試聽 + 鈴蟲氣溫計！）
@@ -2148,6 +2388,16 @@
         engine.resume();
       });
 
+      // 五種金色招式齊聚大合奏動畫確認
+      if ($('btn-five-evo-ok')) {
+        $('btn-five-evo-ok').addEventListener('click', () => {
+          MCS.Audio.playClick();
+          $('scr-five-evo').classList.add('hidden');
+          fiveEvoState = null;
+          engine.resume();
+        });
+      }
+
       // 扭蛋（雙卡池：鳴蟲夥伴／專屬武具＆護甲）
       const doGacha = (count) => {
         MCS.Audio.unlock();
@@ -2283,6 +2533,17 @@
               ? 3
               : 0;
 
+        if (!$('scr-five-evo').classList.contains('hidden')) {
+          const shownSec = fiveEvoState
+            ? ((typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000 - fiveEvoState.startedAt)
+            : 1;
+          if (shownSec >= 0.65 && (keyDigit === 1 || e.code === 'Enter' || e.code === 'Space' || e.code === 'Escape') && !e.repeat) {
+            e.preventDefault();
+            $('btn-five-evo-ok').click();
+          }
+          return;
+        }
+
         if (!$('scr-chest').classList.contains('hidden')) {
           if (keyDigit === 1 && !e.repeat) {
             e.preventDefault();
@@ -2334,13 +2595,202 @@
             refreshMenu();
           } else if (!$('scr-pause').classList.contains('hidden')) {
             $('btn-resume').click();
-          } else if ($('scr-menu').classList.contains('hidden') && $('scr-result').classList.contains('hidden') && $('scr-chest').classList.contains('hidden')) {
+          } else if ($('scr-menu').classList.contains('hidden') && $('scr-result').classList.contains('hidden') && $('scr-chest').classList.contains('hidden') && $('scr-five-evo').classList.contains('hidden')) {
             openPause();
           }
         }
       });
 
+      // 五種金色招式集齊大合奏動畫
+      const fiveCanvas = $('five-evo-canvas');
+      if (fiveCanvas && $('scr-five-evo') && !$('scr-five-evo').classList.contains('hidden') && fiveEvoState) {
+        drawFiveEvoCanvas(fiveCanvas, t, fiveEvoState);
+      }
+
       menuAnimId = root.requestAnimationFrame(drawPreviewLoops);
+    }
+
+    function drawFiveEvoCanvas(canvas, t, anim) {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const D = MCS.Data;
+      const w = canvas.width;
+      const h = canvas.height;
+      const cx = w / 2;
+      const cy = h / 2 + 4;
+      const el = Math.max(0, t - anim.startedAt);
+
+      // 夏夜星空底景
+      const bg = ctx.createRadialGradient(cx, cy, 12, cx, cy, w * 0.65);
+      bg.addColorStop(0, '#22543d');
+      bg.addColorStop(0.55, '#113025');
+      bg.addColorStop(1, '#081711');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      // 閃爍星點與飄浮音符
+      for (let i = 0; i < 24; i++) {
+        const sx = ((i * 97 + 41) % (w - 20)) + 10;
+        const sy = ((i * 53 + 23) % (h - 20)) + 10;
+        const tw = 0.25 + 0.65 * (0.5 + 0.5 * Math.sin(t * 3.2 + i * 1.3));
+        ctx.fillStyle = i % 3 === 0 ? `rgba(254, 240, 138, ${tw})` : `rgba(167, 243, 208, ${tw * 0.75})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, (i % 2) + 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 階段一：雙層金色合奏五芒星陣展開 (0.0s -> 0.8s)
+      const ringProg = Math.min(1, el / 0.7);
+      const easeRing = 1 - Math.pow(1 - ringProg, 3);
+      const outerR = 104 * easeRing;
+      const innerR = 64 * easeRing;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(t * 0.28);
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.5)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, outerR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.75)';
+      ctx.beginPath();
+      ctx.arc(0, 0, outerR + 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 五角星連線
+      const pts = [];
+      for (let i = 0; i < 5; i++) {
+        const ang = -Math.PI / 2 + (i * Math.PI * 2) / 5;
+        pts.push({ x: Math.cos(ang) * outerR, y: Math.sin(ang) * outerR });
+      }
+      if (easeRing > 0.15) {
+        ctx.strokeStyle = 'rgba(255, 209, 102, 0.36)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let i = 0; i < 5; i++) {
+          const a = pts[i];
+          const b = pts[(i + 2) % 5];
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 五行金色共鳴匯聚光束 (el >= 1.95s)
+      const beamAlpha = el >= 1.95 ? Math.min(1, (el - 1.95) / 0.55) : 0;
+      const rotBase = t * 0.28;
+      const dockedPts = [];
+      for (let i = 0; i < 5; i++) {
+        const ang = rotBase - Math.PI / 2 + (i * Math.PI * 2) / 5;
+        dockedPts.push({ x: cx + Math.cos(ang) * outerR, y: cy + Math.sin(ang) * outerR });
+      }
+      if (beamAlpha > 0) {
+        ctx.save();
+        for (let i = 0; i < 5; i++) {
+          const pt = dockedPts[i];
+          const grad = ctx.createLinearGradient(pt.x, pt.y, cx, cy);
+          grad.addColorStop(0, `rgba(254, 240, 138, ${0.85 * beamAlpha})`);
+          grad.addColorStop(1, `rgba(245, 158, 11, ${0.25 * beamAlpha})`);
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 3.5 + Math.sin(t * 9 + i) * 1.2;
+          ctx.beginPath();
+          ctx.moveTo(pt.x, pt.y);
+          ctx.lineTo(cx, cy);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 中央鳴蟲主角金色氣場
+      const heroGlowR = innerR + 18 + Math.sin(t * 6) * 5;
+      const heroGlow = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(12, heroGlowR));
+      heroGlow.addColorStop(0, `rgba(254, 240, 138, ${0.42 + beamAlpha * 0.3})`);
+      heroGlow.addColorStop(0.65, 'rgba(255, 209, 102, 0.16)');
+      heroGlow.addColorStop(1, 'rgba(255, 209, 102, 0)');
+      ctx.fillStyle = heroGlow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(12, heroGlowR), 0, Math.PI * 2);
+      ctx.fill();
+
+      if (MCS.Sprites && MCS.Sprites.drawInsect) {
+        MCS.Sprites.drawInsect(ctx, anim.insectId, cx, cy, 2.25, t, { shadow: false });
+      }
+
+      // 階段二：五枚金色大合奏招式逐一飛入定位 (0.45s + i * 0.28s)
+      const count = Math.min(5, anim.ids.length);
+      for (let i = 0; i < count; i++) {
+        const wId = anim.ids[i];
+        const def = D.WEAPON_MAP[wId];
+        const enterStart = 0.42 + i * 0.26;
+        const flyP = Math.max(0, Math.min(1, (el - enterStart) / 0.42));
+        if (flyP <= 0) continue;
+        const ease = 1 - Math.pow(1 - flyP, 3);
+        const targetPt = dockedPts[i];
+        const startX = cx + Math.cos(-Math.PI / 2 + (i * Math.PI * 2) / 5) * 260;
+        const startY = cy + Math.sin(-Math.PI / 2 + (i * Math.PI * 2) / 5) * 210;
+        const px = startX + (targetPt.x - startX) * ease;
+        const py = startY + (targetPt.y - startY) * ease;
+
+        // 剛落地脈衝光圈
+        const settleAge = el - (enterStart + 0.42);
+        if (settleAge >= 0 && settleAge < 0.6) {
+          const sr = 22 + settleAge * 58;
+          ctx.strokeStyle = `rgba(254, 240, 138, ${Math.max(0, 1 - settleAge / 0.6)})`;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(px, py, sr, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // 徽章底圓
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.fillStyle = '#fef08a';
+        ctx.strokeStyle = '#b45309';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        const img = anim.imgs[wId];
+        if (img && img.complete && img.naturalWidth > 0) {
+          ctx.drawImage(img, -17, -17, 34, 34);
+        } else {
+          ctx.font = '20px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(def ? def.emoji : '🌟', 0, 1);
+        }
+        ctx.restore();
+      }
+
+      // 階段三：大合奏完成瞬間金白閃耀波 (2.1s -> 2.8s)
+      if (el >= 2.1 && el <= 2.95) {
+        const flashT = (el - 2.1) / 0.85;
+        const waveR = 24 + flashT * 260;
+        ctx.strokeStyle = `rgba(254, 249, 195, ${Math.max(0, (1 - flashT) * 0.9)})`;
+        ctx.lineWidth = 6 * (1 - flashT * 0.6);
+        ctx.beginPath();
+        ctx.arc(cx, cy, waveR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // 飄浮動態音符裝飾
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'center';
+      for (let m = 0; m < 6; m++) {
+        const ang = t * 1.4 + (m * Math.PI) / 3;
+        const mx = cx + Math.cos(ang) * (outerR + 36);
+        const my = cy + Math.sin(ang) * (outerR * 0.78 + 20) + Math.sin(t * 4 + m) * 4;
+        ctx.fillStyle = m % 2 === 0 ? '#fde047' : '#80ed99';
+        ctx.fillText(m % 2 === 0 ? '♪' : '♫', mx, my);
+      }
     }
 
     return {
@@ -2350,6 +2800,7 @@
       showBossBanner,
       showLevelUp,
       showChest,
+      showFiveEvo,
       showResult,
       bindEvents,
       destroy: () => {

@@ -22,6 +22,7 @@
     const opts = options || {};
     const onLevelUp = opts.onLevelUp || (() => {});
     const onChest = opts.onChest || (() => {});
+    const onFiveEvo = typeof opts.onFiveEvo === 'function' ? opts.onFiveEvo : null;
     const onGameOver = opts.onGameOver || (() => {});
     const onVictory = opts.onVictory || (() => {});
     const onBossWarn = opts.onBossWarn || (() => {});
@@ -159,6 +160,8 @@
         coins: 0,
         bossesDefeated: 0,
         evolutions: 0,
+        fiveEvoCelebrated: false,
+        pendingFiveEvoIds: null,
         finalBossDamage: 0,
         finalBossSpawned: false,
         reachedFiveMinClear: false,
@@ -253,6 +256,15 @@
 
     function resume() {
       if (!state || state.ended) return;
+      if (state.pendingFiveEvoIds && state.pendingFiveEvoIds.length > 0 && onFiveEvo) {
+        const ids = state.pendingFiveEvoIds.slice();
+        state.pendingFiveEvoIds = null;
+        clearInput();
+        state.paused = true;
+        getAudio().playEvolve();
+        onFiveEvo(ids);
+        return;
+      }
       state.paused = false;
       lastTs = 0;
       triggerLevelUpIfNeeded();
@@ -956,6 +968,23 @@
       return choices;
     }
 
+    function checkFiveEvoCelebration(deferForChest) {
+      if (!state || state.fiveEvoCelebrated) return false;
+      const evolvedIds = state.weapons.filter((w) => w.evolved).map((w) => w.id);
+      if (evolvedIds.length < MCS.Data.MAX_WEAPON_SLOTS) return false;
+      state.fiveEvoCelebrated = true;
+      if (deferForChest) {
+        state.pendingFiveEvoIds = evolvedIds;
+        return true;
+      }
+      if (!onFiveEvo) return false;
+      clearInput();
+      state.paused = true;
+      getAudio().playEvolve();
+      onFiveEvo(evolvedIds);
+      return true;
+    }
+
     function applyChoice(choice) {
       if (!state || !choice) return;
       const D = MCS.Data;
@@ -997,9 +1026,10 @@
 
       computeStats(state);
       state.pendingChoices = null;
+      emitHud();
+      if (checkFiveEvoCelebration(false)) return;
       state.paused = false;
       lastTs = 0;
-      emitHud();
       triggerLevelUpIfNeeded();
     }
 
@@ -1034,6 +1064,7 @@
           color: '#ffd166',
         });
         getAudio().playEvolve();
+        checkFiveEvoCelebration(true);
       } else {
         getAudio().playChest();
         const upgradable = [];

@@ -1396,6 +1396,51 @@ test('敵人放大20%、地圖道具與紅燈籠圖示繪製、扭蛋雙池100�
   assert.equal(S.get().equipmentInventory.length, 100);
 });
 
+test('集齊五種金色之招式後觸發大合奏特殊動畫（升級與寶箱路徑皆不重疊且僅播一次）', () => {
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/sprites.js', 'js/engine.js']);
+  const D = sb.MCS.Data;
+  sb.MCS.Storage.reset();
+
+  // 路徑 A：升級選卡完成第 5 種進化時立即觸發
+  const fiveEventsA = [];
+  const engA = sb.MCS.Engine.createEngine({
+    onFiveEvo: (ids) => fiveEventsA.push(ids),
+  });
+  engA.startRun('cicada', 'normal');
+  const stA = engA.getState();
+  const pick5 = D.WEAPONS.slice(0, 5);
+  stA.weapons = pick5.map((w, idx) => ({ id: w.id, level: 5, evolved: idx < 4, timer: 0.1 }));
+  stA.passives = pick5.map((w) => ({ id: w.pairPassive, level: 1 }));
+  engA.applyChoice({ type: 'evolve', id: pick5[4].id });
+  assert.equal(fiveEventsA.length, 1, '第 5 招進化後應觸發一次 onFiveEvo');
+  assert.equal(fiveEventsA[0].length, 5, 'onFiveEvo 應傳入 5 種金色進化招式 ID');
+  assert.equal(stA.paused, true, '彈出五金合奏動畫時應暫停遊戲');
+  engA.resume();
+  assert.equal(stA.paused, false, '關閉動畫呼叫 resume 後應恢復遊戲');
+
+  // 路徑 B：寶箱完成第 5 種進化時，應先等寶箱確認再於 resume() 接續播動畫
+  const fiveEventsB = [];
+  const engB = sb.MCS.Engine.createEngine({
+    onFiveEvo: (ids) => fiveEventsB.push(ids),
+  });
+  engB.startRun('cicada', 'normal');
+  const stB = engB.getState();
+  stB.weapons = pick5.map((w, idx) => ({ id: w.id, level: 5, evolved: idx < 4, timer: 0.1 }));
+  stB.passives = pick5.map((w) => ({ id: w.pairPassive, level: 1 }));
+  const chestRes = engB.openChest();
+  assert.equal(chestRes.rewards[0].type, 'evolve');
+  assert.equal(fiveEventsB.length, 0, '寶箱視窗關閉前不應先重疊彈出動畫');
+  engB.resume();
+  assert.equal(fiveEventsB.length, 1, '關閉寶箱呼叫 resume 後應緊接著播放五金合奏動畫');
+  assert.equal(stB.paused, true, '播放動畫期間遊戲應保持暫停');
+  engB.resume();
+  assert.equal(stB.paused, false, '動畫關閉後才恢復戰鬥');
+
+  // 同一場次不應重複觸發
+  engB.applyChoice({ type: 'bonus', id: 'coins' });
+  assert.equal(fiveEventsB.length, 1, '同一局內集齊 5 金後不應重複彈出動畫');
+});
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n結果：${results.length - failed.length}/${results.length} 通過`);
 if (failed.length > 0) process.exit(1);

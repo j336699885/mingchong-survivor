@@ -14,6 +14,7 @@
       canvas,
       onLevelUp: (choices, level, rerollsLeft) => ui && ui.showLevelUp(choices, level, rerollsLeft),
       onChest: (chestRes) => ui && ui.showChest(chestRes),
+      onFiveEvo: (evolvedIds) => ui && ui.showFiveEvo(evolvedIds),
       onGameOver: (summary) => ui && ui.showResult(summary),
       onVictory: (summary) => ui && ui.showResult(summary),
       onBossWarn: (text, type) => ui && ui.showBossBanner(text, type),
