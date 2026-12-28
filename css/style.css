@@ -2014,7 +2014,26 @@ button {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.lb-grade-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
   margin-bottom: 12px;
+}
+
+.dex-tab.sm {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 0.78rem;
+}
+
+.dex-tab.is-my-grade:not(.active) {
+  border-color: #d97706;
+  background: var(--amber-bg);
+  color: #92400e;
 }
 
 .lb-meta {

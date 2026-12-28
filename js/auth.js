@@ -619,14 +619,15 @@
     return Object.assign({}, MCS.Storage.recordLeaderboardRun(entry), { source: 'local' });
   }
 
-  async function fetchLeaderboard(period) {
+  async function fetchLeaderboard(period, grade) {
     const p = period === 'today' ? 'today' : period === 'month' ? 'month' : 'week';
+    const g = /^[1-9]$/.test(String(grade || '').trim()) ? String(grade).trim() : 'all';
     if (mode === 'gas') {
       const gasUrl = getGasUrl();
       if (gasUrl && typeof root.fetch === 'function') {
         try {
           const sep = gasUrl.includes('?') ? '&' : '?';
-          const url = gasUrl + sep + 'action=leaderboard&period=' + encodeURIComponent(p) + '&_t=' + Date.now();
+          const url = gasUrl + sep + 'action=leaderboard&period=' + encodeURIComponent(p) + '&grade=' + encodeURIComponent(g) + '&_t=' + Date.now();
           const res = await fetchWithTimeout(url, { cache: 'no-store', redirect: 'follow' }, 12000);
           if (res.ok) {
             const data = await res.json();
@@ -634,19 +635,19 @@
           }
         } catch (_) {}
       }
-      return Object.assign({}, MCS.Storage.getLeaderboard(p), { source: 'local' });
+      return Object.assign({}, MCS.Storage.getLeaderboard(p, undefined, g), { source: 'local' });
     }
 
     if (mode === 'server') {
       try {
-        const res = await root.fetch('/api/leaderboard?period=' + encodeURIComponent(p), {
+        const res = await root.fetch('/api/leaderboard?period=' + encodeURIComponent(p) + '&grade=' + encodeURIComponent(g), {
           credentials: 'same-origin',
           cache: 'no-store',
         });
         if (res.ok) return Object.assign({}, await res.json(), { source: 'cloud' });
       } catch (_) {}
     }
-    return Object.assign({}, MCS.Storage.getLeaderboard(p), { source: 'local' });
+    return Object.assign({}, MCS.Storage.getLeaderboard(p, undefined, g), { source: 'local' });
   }
 
   MCS.Auth = {

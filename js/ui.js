@@ -39,6 +39,7 @@
     let vaultFilterSlot = 'all';
     let vaultFilterRarity = 'all';
     let lbPeriod = 'today';
+    let lbGrade = 'all';
     let lbReqId = 0;
     let pendingLbSubmit = null;
     let waveBuf = new Uint8Array(128);
@@ -1412,10 +1413,19 @@
       return '下次每週一重置：' + days + ' 天 ' + hrs + ' 時 ' + mins + ' 分後';
     }
 
-    function renderLbList(el, list, valueFormatter, myAccount) {
+    const LB_GRADE_LABELS = {
+      all: '全部年級',
+      1: '一年級', 2: '二年級', 3: '三年級', 4: '四年級',
+      5: '五年級', 6: '六年級', 7: '七年級', 8: '八年級', 9: '九年級',
+    };
+
+    function renderLbList(el, list, valueFormatter, myAccount, grade) {
       if (!el) return;
       if (!list || list.length === 0) {
-        el.innerHTML = '<p class="muted" style="text-align:center;margin:14px 0">目前還沒有紀錄，快來搶下第一名！</p>';
+        const gLabel = grade && grade !== 'all' ? LB_GRADE_LABELS[grade] : '';
+        el.innerHTML = '<p class="muted" style="text-align:center;margin:14px 0">' +
+          (gLabel ? '目前' + gLabel + '還沒有紀錄，快來搶下第一名！' : '目前還沒有紀錄，快來搶下第一名！') +
+          '</p>';
         return;
       }
       const D = MCS.Data;
@@ -1435,14 +1445,26 @@
       }).join('');
     }
 
-    async function openLeaderboard(period) {
+    async function openLeaderboard(period, grade) {
       if (period) lbPeriod = period;
+      if (grade !== undefined) lbGrade = grade;
       const myReq = ++lbReqId;
       $('scr-leaderboard').classList.remove('hidden');
       const tabsEl = $('lb-tabs');
       if (tabsEl) {
         tabsEl.querySelectorAll('button[data-period]').forEach((btn) => {
           btn.classList.toggle('active', btn.dataset.period === lbPeriod);
+        });
+      }
+      const stInit = MCS.Auth ? MCS.Auth.getStatus() : { authenticated: false, user: null };
+      const myGrade = stInit.authenticated && stInit.user && /^[1-9]\d{4}$/.test(stInit.user.account)
+        ? stInit.user.account[0]
+        : '';
+      const gradeTabsEl = $('lb-grade-tabs');
+      if (gradeTabsEl) {
+        gradeTabsEl.querySelectorAll('button[data-grade]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.grade === lbGrade);
+          btn.classList.toggle('is-my-grade', Boolean(myGrade && btn.dataset.grade === myGrade));
         });
       }
       const badgeEl = $('lb-source-badge');
@@ -1458,8 +1480,8 @@
         if (myReq !== lbReqId) return;
       }
       const data = MCS.Auth && MCS.Auth.fetchLeaderboard
-        ? await MCS.Auth.fetchLeaderboard(lbPeriod)
-        : Object.assign({}, MCS.Storage.getLeaderboard(lbPeriod), { source: 'local' });
+        ? await MCS.Auth.fetchLeaderboard(lbPeriod, lbGrade)
+        : Object.assign({}, MCS.Storage.getLeaderboard(lbPeriod, undefined, lbGrade), { source: 'local' });
       if (myReq !== lbReqId) return;
       if (badgeEl) {
         if (data && data.source === 'cloud') {
@@ -1475,18 +1497,27 @@
         $('lb-guest-hint').classList.toggle('hidden', Boolean(st.authenticated && st.user));
       }
       const myAccount = st.authenticated && st.user ? st.user.account : 'guest';
-      if (lbPeriod === 'month' && data.source === 'cloud' && data.period !== 'month') {
-        $('lb-reset-info').textContent = '⚠️ 請先更新部署新版 Apps Script 啟用雲端本月榜（暫顯示本週榜）';
+      let topDamage = Array.isArray(data.topDamage) ? data.topDamage : [];
+      let topTime = Array.isArray(data.topTime) ? data.topTime : [];
+      const needGasUpdateForMonth = lbPeriod === 'month' && data.source === 'cloud' && data.period !== 'month';
+      const needGasUpdateForGrade = lbGrade !== 'all' && data.source === 'cloud' && data.grade !== lbGrade;
+      if (needGasUpdateForGrade) {
+        topDamage = topDamage.filter((r) => /^[1-9]\d{4}$/.test(String(r.account || '')) && String(r.account)[0] === lbGrade);
+        topTime = topTime.filter((r) => /^[1-9]\d{4}$/.test(String(r.account || '')) && String(r.account)[0] === lbGrade);
+      }
+      if (needGasUpdateForMonth || needGasUpdateForGrade) {
+        $('lb-reset-info').textContent = '⚠️ 請先更新部署新版 Apps Script 啟用雲端分年級／本月排行';
       } else {
         const resetMs = lbPeriod === 'today'
           ? (data.nextDayResetMs || MCS.Storage.getNextDayResetMs())
           : lbPeriod === 'month'
             ? (data.nextMonthResetMs || MCS.Storage.getNextMonthResetMs())
             : (data.nextResetMs || MCS.Storage.getNextWeekResetMs());
-        $('lb-reset-info').textContent = formatResetCountdown(resetMs, lbPeriod);
+        const gPrefix = lbGrade !== 'all' ? (LB_GRADE_LABELS[lbGrade] + '｜') : '';
+        $('lb-reset-info').textContent = gPrefix + formatResetCountdown(resetMs, lbPeriod);
       }
-      renderLbList($('lb-damage-list'), data.topDamage, (r) => r.bossDamage.toLocaleString() + ' 傷', myAccount);
-      renderLbList($('lb-time-list'), data.topTime, (r) => formatTime(r.playTime), myAccount);
+      renderLbList($('lb-damage-list'), topDamage, (r) => r.bossDamage.toLocaleString() + ' 傷', myAccount, lbGrade);
+      renderLbList($('lb-time-list'), topTime, (r) => formatTime(r.playTime), myAccount, lbGrade);
     }
 
     // 暫停（顯示角色各項數值與招式詳細資料）
@@ -1946,7 +1977,17 @@
           btn.addEventListener('click', () => {
             MCS.Audio.unlock();
             MCS.Audio.playClick();
-            openLeaderboard(btn.dataset.period);
+            openLeaderboard(btn.dataset.period, lbGrade);
+          });
+        });
+      }
+      const lbGradeTabs = $('lb-grade-tabs');
+      if (lbGradeTabs) {
+        lbGradeTabs.querySelectorAll('button[data-grade]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            MCS.Audio.unlock();
+            MCS.Audio.playClick();
+            openLeaderboard(lbPeriod, btn.dataset.grade);
           });
         });
       }
@@ -1954,7 +1995,7 @@
         $('btn-lb-refresh').addEventListener('click', () => {
           MCS.Audio.unlock();
           MCS.Audio.playClick();
-          openLeaderboard(lbPeriod);
+          openLeaderboard(lbPeriod, lbGrade);
         });
       }
       $('btn-pause-recipes').addEventListener('click', () => {

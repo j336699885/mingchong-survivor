@@ -161,9 +161,15 @@ function readLeaderboardRows() {
   return rows;
 }
 
-function buildLeaderboardResponse(period, nowDate) {
+function normalizeGrade(raw) {
+  var g = String(raw || '').trim();
+  return /^[1-9]$/.test(g) ? g : 'all';
+}
+
+function buildLeaderboardResponse(period, nowDate, grade) {
   var d = nowDate || new Date();
   var p = period === 'today' ? 'today' : period === 'month' ? 'month' : 'week';
+  var g = normalizeGrade(grade);
   var dayKey = getDayKey(d);
   var weekKey = getWeekKey(d);
   var monthKey = getMonthKey(d);
@@ -180,6 +186,7 @@ function buildLeaderboardResponse(period, nowDate) {
         : r.weekKey === weekKey;
     if (!match) continue;
     var key = r.account || 'guest';
+    if (g !== 'all' && (!/^[1-9]\d{4}$/.test(key) || key.charAt(0) !== g)) continue;
 
     var curD = bestDmgByAcc[key];
     if (!curD || r.bossDamage > curD.bossDamage || (r.bossDamage === curD.bossDamage && r.playTime > curD.playTime)) {
@@ -208,6 +215,7 @@ function buildLeaderboardResponse(period, nowDate) {
     ok: true,
     source: 'cloud',
     period: p,
+    grade: g,
     dayKey: dayKey,
     weekKey: weekKey,
     monthKey: monthKey,
@@ -369,7 +377,7 @@ function doGet(e) {
       });
     }
     if (action === 'leaderboard') {
-      return jsonOut(buildLeaderboardResponse(params.period, new Date()));
+      return jsonOut(buildLeaderboardResponse(params.period, new Date(), params.grade));
     }
     if (action === 'load_save') {
       return handleLoadSave(params);

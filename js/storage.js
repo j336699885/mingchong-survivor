@@ -562,15 +562,29 @@
     } catch (_) {}
   }
 
-  function aggregateLeaderboard(rows, period, nowDate) {
+  function normalizeLbGrade(grade) {
+    const g = String(grade || '').trim();
+    return /^[1-9]$/.test(g) ? g : 'all';
+  }
+
+  function aggregateLeaderboard(rows, period, nowDate, grade) {
     const p = period === 'today' ? 'today' : period === 'month' ? 'month' : 'week';
+    const g = normalizeLbGrade(grade);
     const dayKey = getDayKey(nowDate);
     const weekKey = getWeekKey(nowDate);
     const monthKey = getMonthKey(nowDate);
     const filtered = rows.filter((r) => {
-      if (p === 'today') return r.dayKey === dayKey;
-      if (p === 'month') return (r.monthKey || String(r.dayKey || '').slice(0, 7)) === monthKey;
-      return r.weekKey === weekKey;
+      const periodMatch = p === 'today'
+        ? r.dayKey === dayKey
+        : p === 'month'
+          ? (r.monthKey || String(r.dayKey || '').slice(0, 7)) === monthKey
+          : r.weekKey === weekKey;
+      if (!periodMatch) return false;
+      if (g !== 'all') {
+        const acc = String(r.account || '');
+        if (!/^[1-9]\d{4}$/.test(acc) || acc[0] !== g) return false;
+      }
+      return true;
     });
 
     const bestDmgByAcc = new Map();
@@ -598,6 +612,7 @@
 
     return {
       period: p,
+      grade: g,
       dayKey,
       weekKey,
       monthKey,
@@ -634,7 +649,7 @@
     return getLeaderboard('week', d);
   }
 
-  function getLeaderboard(period, nowDate) {
+  function getLeaderboard(period, nowDate, grade) {
     const d = nowDate ? new Date(nowDate) : new Date();
     const weekKey = getWeekKey(d);
     const monthKey = getMonthKey(d);
@@ -642,7 +657,7 @@
       (r) => r && (r.weekKey === weekKey || (r.monthKey || String(r.dayKey || '').slice(0, 7)) === monthKey)
     );
     writeLocalLeaderboardRaw(currentRows);
-    return aggregateLeaderboard(currentRows, period, d);
+    return aggregateLeaderboard(currentRows, period, d, grade);
   }
 
   function clearLeaderboard() {

@@ -542,6 +542,23 @@ test('排行榜本日/本週統計、同帳號取最佳與每週一自動重新�
   assert.equal(monthTue.topTime[0].playTime, 900, '本月榜應保留同月上一週的最長遊玩時間紀錄');
   assert.ok(S.getNextMonthResetMs(tue) > tue.getTime(), '次月重置時間應大於當下');
 
+  // 年級排行榜（各年級獨立篩選，不含訪客與其他年級）
+  S.recordLeaderboardRun({ account: '60305', displayName: '六年 3 班 5 號', insectId: 'cicada', bossDamage: 42000, playTime: 750 }, tue);
+  S.recordLeaderboardRun({ account: 'guest', displayName: '訪客', insectId: 'cicada', bossDamage: 88888, playTime: 888 }, tue);
+
+  const g5Week = S.getLeaderboard('week', tue, '5');
+  assert.equal(g5Week.grade, '5');
+  assert.equal(g5Week.topDamage.length, 2, '五年級榜應只包含 5 開頭帳號');
+  assert.ok(g5Week.topDamage.every((r) => r.account.startsWith('5')));
+
+  const g6Week = S.getLeaderboard('week', tue, '6');
+  assert.equal(g6Week.grade, '6');
+  assert.equal(g6Week.topDamage.length, 1, '六年級榜應只包含 6 開頭帳號');
+  assert.equal(g6Week.topDamage[0].account, '60305');
+
+  const g7Week = S.getLeaderboard('week', tue, '7');
+  assert.equal(g7Week.topDamage.length, 0, '七年級尚無紀錄時應回傳空陣列');
+
   const monthNext = S.getLeaderboard('month', nextMonth);
   assert.equal(monthNext.topDamage.length, 0, '跨月後本月榜應重新計算');
 });

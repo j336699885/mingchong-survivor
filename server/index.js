@@ -251,12 +251,13 @@ export function createAppServer(customConfig) {
         return sendJson(res, 200, { ok: true, updatedAt: saved.updatedAt });
       }
 
-      // 排行榜查詢（本日 / 本週 / 本月）
+      // 排行榜查詢（本日 / 本週 / 本月 × 各年級）
       if (pathname === '/api/leaderboard' && req.method === 'GET') {
         const rawPeriod = url.searchParams.get('period');
         const period = rawPeriod === 'today' ? 'today' : rawPeriod === 'month' ? 'month' : 'week';
+        const rawGrade = url.searchParams.get('grade');
         const now = new Date();
-        const data = db.getLeaderboard(period, getDayKey(now), getWeekKey(now), getMonthKey(now));
+        const data = db.getLeaderboard(period, getDayKey(now), getWeekKey(now), getMonthKey(now), rawGrade);
         return sendJson(res, 200, {
           ok: true,
           ...data,

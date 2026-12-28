@@ -125,21 +125,40 @@ async function runTests() {
       headers: { Cookie: loginB2.cookie, 'Content-Type': 'application/json' },
       body: JSON.stringify({ insectId: 'pinghe_gold', bossDamage: 19000, playTime: 720 }),
     });
+    const loginC = await login('60101', '0000');
+    await fetch(`${baseUrl}/api/leaderboard`, {
+      method: 'POST',
+      headers: { Cookie: loginC.cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ insectId: 'katydid', bossDamage: 55000, playTime: 800 }),
+    });
     const lbToday = await (await fetch(`${baseUrl}/api/leaderboard?period=today`)).json();
     assert.equal(lbToday.ok, true);
-    assert.equal(lbToday.topDamage[0].account, '50101');
-    assert.equal(lbToday.topDamage[0].bossDamage, 32000);
-    assert.equal(lbToday.topTime[0].account, '50102');
-    assert.equal(lbToday.topTime[0].playTime, 720);
+    assert.equal(lbToday.topDamage[0].account, '60101');
+    assert.equal(lbToday.topTime[0].account, '60101');
+
+    const lbGrade5 = await (await fetch(`${baseUrl}/api/leaderboard?period=today&grade=5`)).json();
+    assert.equal(lbGrade5.ok, true);
+    assert.equal(lbGrade5.grade, '5');
+    assert.equal(lbGrade5.topDamage.length, 2);
+    assert.equal(lbGrade5.topDamage[0].account, '50101');
+    assert.equal(lbGrade5.topDamage[0].bossDamage, 32000);
+    assert.equal(lbGrade5.topTime[0].account, '50102');
+    assert.equal(lbGrade5.topTime[0].playTime, 720);
+
+    const lbGrade6 = await (await fetch(`${baseUrl}/api/leaderboard?period=today&grade=6`)).json();
+    assert.equal(lbGrade6.grade, '6');
+    assert.equal(lbGrade6.topDamage.length, 1);
+    assert.equal(lbGrade6.topDamage[0].account, '60101');
+
     const lbWeek = await (await fetch(`${baseUrl}/api/leaderboard?period=week`)).json();
-    assert.equal(lbWeek.topDamage.length, 2);
+    assert.equal(lbWeek.topDamage.length, 3);
     assert.ok(lbWeek.nextResetMs > Date.now());
     const lbMonth = await (await fetch(`${baseUrl}/api/leaderboard?period=month`)).json();
     assert.equal(lbMonth.ok, true);
     assert.equal(lbMonth.period, 'month');
-    assert.equal(lbMonth.topDamage.length, 2);
+    assert.equal(lbMonth.topDamage.length, 3);
     assert.ok(lbMonth.nextMonthResetMs > Date.now());
-    console.log('✅ 後端 /api/leaderboard 本日／本週／本月排行與重置時間驗證通過');
+    console.log('✅ 後端 /api/leaderboard 本日／本週／本月／分年級排行與重置時間驗證通過');
   } finally {
     await app.close();
   }

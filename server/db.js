@@ -183,8 +183,9 @@ export function createDb(dbPath) {
       );
     },
 
-    getLeaderboard(period, dayKey, weekKey, monthKey) {
+    getLeaderboard(period, dayKey, weekKey, monthKey, grade) {
       const p = period === 'today' ? 'today' : period === 'month' ? 'month' : 'week';
+      const g = /^[1-9]$/.test(String(grade || '').trim()) ? String(grade).trim() : 'all';
       const mKey = monthKey || String(dayKey || '').slice(0, 7);
       stmtPurgeOldLb.run(weekKey, mKey);
       const rows = p === 'today'
@@ -196,6 +197,8 @@ export function createDb(dbPath) {
       const bestDmg = new Map();
       const bestTime = new Map();
       for (const row of rows) {
+        const accStr = String(row.account || 'guest');
+        if (g !== 'all' && (!/^[1-9]\d{4}$/.test(accStr) || accStr[0] !== g)) continue;
         const item = {
           account: row.account,
           displayName: row.display_name,
@@ -225,7 +228,7 @@ export function createDb(dbPath) {
         .sort((a, b) => b.playTime - a.playTime || b.bossDamage - a.bossDamage)
         .slice(0, 20);
 
-      return { period: p, dayKey, weekKey, monthKey: mKey, topDamage, topTime };
+      return { period: p, grade: g, dayKey, weekKey, monthKey: mKey, topDamage, topTime };
     },
 
     close() {
