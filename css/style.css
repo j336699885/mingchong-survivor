@@ -975,9 +975,10 @@ button {
 }
 
 .dex-thumb {
-  width: 62px;
-  height: 54px;
+  width: 64px;
+  height: 60px;
   display: block;
+  object-fit: contain;
 }
 
 .dex-card {

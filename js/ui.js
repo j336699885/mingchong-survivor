@@ -267,7 +267,11 @@
         g.addColorStop(1, 'rgba(255, 226, 122, 0)');
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, menuCanvas.width, menuCanvas.height);
-        MCS.Sprites.drawInsect(ctx, previewInsectId, menuCanvas.width / 2, menuCanvas.height / 2 + 6, 2.55, t);
+        if (MCS.Sprites.drawCharacterPortrait) {
+          MCS.Sprites.drawCharacterPortrait(ctx, previewInsectId, menuCanvas.width / 2, menuCanvas.height / 2 + 2, 152, t);
+        } else {
+          MCS.Sprites.drawInsect(ctx, previewInsectId, menuCanvas.width / 2, menuCanvas.height / 2 + 6, 2.55, t);
+        }
       }
 
       // 圖鑑角色預覽 & 示波器波形
@@ -276,7 +280,11 @@
         if (dCanvas) {
           const ctx = dCanvas.getContext('2d');
           ctx.clearRect(0, 0, dCanvas.width, dCanvas.height);
-          MCS.Sprites.drawInsect(ctx, bugdexSelectedId, dCanvas.width / 2, dCanvas.height / 2 + 4, 2.3, t);
+          if (MCS.Sprites.drawCharacterPortrait) {
+            MCS.Sprites.drawCharacterPortrait(ctx, bugdexSelectedId, dCanvas.width / 2, dCanvas.height / 2 + 2, 88, t, { shadow: false });
+          } else {
+            MCS.Sprites.drawInsect(ctx, bugdexSelectedId, dCanvas.width / 2, dCanvas.height / 2 + 4, 2.3, t);
+          }
         }
         const wCanvas = $('sound-wave-canvas');
         if (wCanvas) {
@@ -423,7 +431,9 @@
       ctx.arc(cx, cy, Math.max(12, heroGlowR), 0, Math.PI * 2);
       ctx.fill();
 
-      if (MCS.Sprites && MCS.Sprites.drawInsect) {
+      if (MCS.Sprites && MCS.Sprites.drawCharacterPortrait) {
+        MCS.Sprites.drawCharacterPortrait(ctx, anim.insectId, cx, cy, 114, t, { shadow: false });
+      } else if (MCS.Sprites && MCS.Sprites.drawInsect) {
         MCS.Sprites.drawInsect(ctx, anim.insectId, cx, cy, 2.25, t, { shadow: false });
       }
 
@@ -880,10 +890,14 @@
         : D.INSECTS.filter((ins) => ins.group === bugdexFilter);
 
       const grid = $('bugdex-grid');
+      const SP = MCS.Sprites;
       grid.innerHTML = filtered.map((ins) => {
         const unlocked = st.unlockedInsects.includes(ins.id);
         const listened = st.listenedInsects.includes(ins.id);
         const selected = bugdexSelectedId === ins.id;
+        const portraitHtml = SP && SP.getCharacterIconHtml
+          ? SP.getCharacterIconHtml(ins.id, { size: 62, className: 'dex-thumb' + (unlocked ? '' : ' sil-canvas') })
+          : '<canvas class="dex-thumb' + (unlocked ? '' : ' sil-canvas') + '" width="64" height="56" data-sprite="' + ins.id + '"></canvas>';
         return (
           '<button type="button" class="dex-card ' +
           (selected ? 'selected ' : '') +
@@ -891,7 +905,7 @@
           '" data-id="' + ins.id + '">' +
           '<span class="dex-rarity ' + (unlocked ? ins.rarity : '') + '">' + (unlocked ? ins.rarity : '?') + '</span>' +
           (unlocked && listened ? '<span class="dex-listened" title="已試聽叫聲">♪</span>' : '') +
-          '<canvas class="dex-thumb' + (unlocked ? '' : ' sil-canvas') + '" width="64" height="56" data-sprite="' + ins.id + '"></canvas>' +
+          portraitHtml +
           '<b>' + escapeHtml(unlocked ? ins.name : '？？？') + '</b>' +
           '<small>' + escapeHtml(unlocked ? ins.role : '尚未獲得') + '</small>' +
           (unlocked ? '' : '<span class="dex-lock">🎁 扭蛋</span>') +
@@ -1293,13 +1307,19 @@
         }
         resBox.innerHTML = summaryHtml + displayList
           .map(
-            (r) =>
-              '<div class="gacha-drop ' + r.rarity + '">' +
-              '<span class="dex-rarity ' + r.rarity + '">' + r.rarity + '</span>' +
-              (r.type === 'insect' && r.insect
-                ? '<canvas class="gacha-thumb" width="72" height="62" data-gacha-sprite="' + r.insect.id + '"></canvas>'
-                : '') +
-              '<b>' + escapeHtml(r.label) + '</b></div>'
+            (r) => {
+              const gachaPortrait = r.type === 'insect' && r.insect
+                ? (MCS.Sprites && MCS.Sprites.getCharacterIconHtml
+                  ? MCS.Sprites.getCharacterIconHtml(r.insect.id, { size: 68, className: 'gacha-thumb' })
+                  : '<canvas class="gacha-thumb" width="72" height="62" data-gacha-sprite="' + r.insect.id + '"></canvas>')
+                : '';
+              return (
+                '<div class="gacha-drop ' + r.rarity + '">' +
+                '<span class="dex-rarity ' + r.rarity + '">' + r.rarity + '</span>' +
+                gachaPortrait +
+                '<b>' + escapeHtml(r.label) + '</b></div>'
+              );
+            }
           )
           .join('');
         resBox.querySelectorAll('canvas[data-gacha-sprite]').forEach((cv) => {
@@ -2717,7 +2737,9 @@
       ctx.arc(cx, cy, Math.max(12, heroGlowR), 0, Math.PI * 2);
       ctx.fill();
 
-      if (MCS.Sprites && MCS.Sprites.drawInsect) {
+      if (MCS.Sprites && MCS.Sprites.drawCharacterPortrait) {
+        MCS.Sprites.drawCharacterPortrait(ctx, anim.insectId, cx, cy, 114, t, { shadow: false });
+      } else if (MCS.Sprites && MCS.Sprites.drawInsect) {
         MCS.Sprites.drawInsect(ctx, anim.insectId, cx, cy, 2.25, t, { shadow: false });
       }
 

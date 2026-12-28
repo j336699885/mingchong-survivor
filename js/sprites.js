@@ -6,14 +6,47 @@
   const INK = '#173b2e';
 
   const NANO_WEAPON_IDS = new Set([
-    'bamboo_cicada',
-    'chili_flame',
+    'sonic_ring',
+    'note_shot',
+    'leaf_boomerang',
+    'bell_meteor',
     'earth_drum',
     'firefly_orbit',
-    'iron_fist',
+    'bamboo_cicada',
     'jaw_slash',
-    'kunai_fan',
+    'iron_fist',
+    'chili_flame',
     'purple_lightning',
+    'kunai_fan',
+    'ice_shave',
+    'whirlwind_kick',
+  ]);
+  const NANO_PASSIVE_IDS = new Set([
+    'p_area',
+    'p_haste',
+    'p_speed',
+    'p_might',
+    'p_armor',
+    'p_magnet',
+    'p_luck',
+    'p_regen',
+  ]);
+  const NANO_EVO_IDS = new Set([
+    'sonic_ring',
+    'note_shot',
+    'leaf_boomerang',
+    'bell_meteor',
+    'earth_drum',
+    'firefly_orbit',
+  ]);
+  const NANO_CHAR_IDS = new Set([
+    'cicada', 'cricket', 'katydid', 'bellcricket',
+    'molecricket', 'locust', 'kingcricket', 'glasscicada',
+    'black_kong', 'golden_throat', 'grass_wind', 'huatan_uncle',
+    'flame_general', 'bamboo_ronin', 'pink_tail', 'iron_head',
+    'chili_king', 'amber_armor', 'ink_assassin', 'bagua_tiger',
+    'sprout_kid', 'oolong_brother', 'violet_fang', 'redbean_girl',
+    'causeway_boss', 'whirlwind_xiang', 'stone_tough', 'pinghe_gold',
   ]);
   const EQUIP_PNG_SLOTS = new Set([
     'weapon',
@@ -49,9 +82,10 @@
     return img;
   }
 
-  // 在瀏覽器啟動時預載道具圖片，減少地圖初次繪製延遲
+  // 在瀏覽器啟動時預載道具與角色立繪，減少初次顯示延遲
   if (typeof Image !== 'undefined') {
     Object.values(PROP_ICON_SRCS).forEach(getCachedImage);
+    NANO_CHAR_IDS.forEach((id) => getCachedImage('assets/icons/chars/' + id + '.png'));
   }
 
   function roundRectPath(ctx, x, y, w, h, r) {
@@ -2015,14 +2049,23 @@
 
   function getWeaponIconUrl(weaponId, evolved) {
     if (!weaponId) return '';
-    if (evolved) return 'assets/icons/evos/evo_' + weaponId + '.svg';
+    if (evolved) {
+      const ext = NANO_EVO_IDS.has(weaponId) ? '.png' : '.svg';
+      return 'assets/icons/evos/evo_' + weaponId + ext;
+    }
     const ext = NANO_WEAPON_IDS.has(weaponId) ? '.png' : '.svg';
     return 'assets/icons/weapons/' + weaponId + ext;
   }
 
   function getPassiveIconUrl(passiveId) {
     if (!passiveId) return '';
-    return 'assets/icons/passives/' + passiveId + '.svg';
+    const ext = NANO_PASSIVE_IDS.has(passiveId) ? '.png' : '.svg';
+    return 'assets/icons/passives/' + passiveId + ext;
+  }
+
+  function getCharacterIconUrl(insectId) {
+    if (!insectId || !NANO_CHAR_IDS.has(insectId)) return '';
+    return 'assets/icons/chars/' + insectId + '.png';
   }
 
   function getEquipIconUrl(slotId) {
@@ -2081,18 +2124,61 @@
     return renderIconImgTag(url, o.alt || kind, size, o.className || '');
   }
 
+  function getCharacterIconHtml(insectId, opts) {
+    const o = opts || {};
+    const size = Math.max(24, Math.round(Number(o.size) || 64));
+    const url = getCharacterIconUrl(insectId);
+    if (!url) return '';
+    return renderIconImgTag(url, o.alt || insectId, size, 'char-portrait-img' + (o.className ? ' ' + o.className : ''));
+  }
+
+  // 於 Canvas 上繪製細緻角色立繪（已載入 PNG 優先，未載入時自動以 drawInsect 備援）
+  function drawCharacterPortrait(ctx, id, x, y, boxSize, t, opts) {
+    const o = opts || {};
+    const url = getCharacterIconUrl(id);
+    const img = url ? getCachedImage(url) : null;
+    if (img && img.complete && img.naturalWidth > 0) {
+      const size = Number(boxSize) || 120;
+      const bob = o.bob === false ? 0 : Math.sin((t || 0) * 3.8) * 3.2;
+      const flip = o.flip ? -1 : 1;
+      const iw = img.naturalWidth || size;
+      const ih = img.naturalHeight || size;
+      const scale = Math.min(size / iw, size / ih);
+      const dw = iw * scale;
+      const dh = ih * scale;
+      ctx.save();
+      ctx.translate(x, y + bob);
+      ctx.scale(flip, 1);
+      if (o.shadow !== false) {
+        ctx.fillStyle = 'rgba(10, 32, 24, 0.25)';
+        ctx.beginPath();
+        ctx.ellipse(0, dh * 0.46, dw * 0.36, Math.max(4, dh * 0.08), 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+      ctx.restore();
+      return true;
+    }
+    const fallbackScale = Math.max(0.9, (Number(boxSize) || 120) / 56);
+    drawInsect(ctx, id, x, y, fallbackScale, t || 0, o);
+    return false;
+  }
+
   MCS.Sprites = {
     drawInsect,
+    drawCharacterPortrait,
     drawEnemy,
     drawBackground,
     drawProp,
     getEquipmentSvg,
     getWeaponIconUrl,
     getPassiveIconUrl,
+    getCharacterIconUrl,
     getEquipIconUrl,
     getPropIconUrl,
     getWeaponIconHtml,
     getPassiveIconHtml,
+    getCharacterIconHtml,
     getEquipIconHtml,
     getPropIconHtml,
   };
