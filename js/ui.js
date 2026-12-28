@@ -913,11 +913,35 @@
           '距離保底必出 SR 以上專屬裝備還差 ' + remain + ' 抽｜稀有度 N / R / SR / SSR / UR｜收藏庫 ' + invLen + ' / ' + D.EQUIP_MAX_INVENTORY;
         $('btn-gacha-1').textContent = '單抽（' + D.EQUIP_GACHA_SINGLE_COST + ' ♪）';
         $('btn-gacha-5').textContent = '五連抽特惠（' + D.EQUIP_GACHA_MULTI_COST + ' ♪）';
+        if ($('btn-gacha-100')) {
+          $('btn-gacha-100').textContent = '百連抽狂歡（' + D.EQUIP_GACHA_MEGA_COST.toLocaleString() + ' ♪）';
+          $('btn-gacha-100').disabled = st.coins < D.EQUIP_GACHA_MEGA_COST || invLen + 100 > D.EQUIP_MAX_INVENTORY;
+        }
         $('btn-gacha-1').disabled = st.coins < D.EQUIP_GACHA_SINGLE_COST || invLen + 1 > D.EQUIP_MAX_INVENTORY;
         $('btn-gacha-5').disabled = st.coins < D.EQUIP_GACHA_MULTI_COST || invLen + 5 > D.EQUIP_MAX_INVENTORY;
 
+        const isMega = Boolean(lastResults && lastResults.length > 10);
+        resBox.classList.toggle('is-mega', isMega);
+
         if (lastResults && lastResults.length > 0 && lastResults[0].type === 'equip') {
-          resBox.innerHTML = lastResults
+          let displayList = lastResults;
+          let summaryHtml = '';
+          if (isMega) {
+            const counts = { UR: 0, SSR: 0, SR: 0, R: 0, N: 0 };
+            for (const r of lastResults) {
+              if (counts[r.rarity] !== undefined) counts[r.rarity] += 1;
+            }
+            summaryHtml =
+              '<div class="gacha-summary">🎊 專屬裝備百連抽戰果：' +
+              'UR ×' + counts.UR + '｜SSR ×' + counts.SSR + '｜SR ×' + counts.SR + '｜R ×' + counts.R + '｜N ×' + counts.N +
+              '（依稀有度由高到低排列）</div>';
+            displayList = lastResults.slice().sort((a, b) => {
+              const ra = D.EQUIP_RARITY_MAP[a.rarity] ? D.EQUIP_RARITY_MAP[a.rarity].rank : 0;
+              const rb = D.EQUIP_RARITY_MAP[b.rarity] ? D.EQUIP_RARITY_MAP[b.rarity].rank : 0;
+              return rb - ra;
+            });
+          }
+          resBox.innerHTML = summaryHtml + displayList
             .map((r) => {
               const item = r.item;
               const slotDef = D.EQUIP_SLOT_MAP[item.slot];
@@ -925,7 +949,7 @@
               const ins = D.INSECT_MAP[item.insectId];
               const statText = D.formatEquipStatsText(D.getEquipStats(item));
               const equipIcon = MCS.Sprites && MCS.Sprites.getEquipmentSvg
-                ? MCS.Sprites.getEquipmentSvg(item.slot, item.rarity, { size: 58 })
+                ? MCS.Sprites.getEquipmentSvg(item.slot, item.rarity, { size: isMega ? 44 : 58 })
                 : (slotDef ? slotDef.emoji : '⚔️');
               return (
                 '<div class="gacha-drop rarity-border-' + item.rarity + '">' +
@@ -952,11 +976,54 @@
 
       $('btn-gacha-1').textContent = '單抽（' + D.GACHA_SINGLE_COST + ' ♪）';
       $('btn-gacha-5').textContent = '五連抽特惠（' + D.GACHA_MULTI_COST + ' ♪）';
+      if ($('btn-gacha-100')) {
+        $('btn-gacha-100').textContent = '百連抽狂歡（' + D.GACHA_MEGA_COST.toLocaleString() + ' ♪）';
+        $('btn-gacha-100').disabled = st.coins < D.GACHA_MEGA_COST;
+      }
       $('btn-gacha-1').disabled = st.coins < D.GACHA_SINGLE_COST;
       $('btn-gacha-5').disabled = st.coins < D.GACHA_MULTI_COST;
 
+      const isMegaInsect = Boolean(lastResults && lastResults.length > 10);
+      resBox.classList.toggle('is-mega', isMegaInsect);
+
       if (lastResults && lastResults.length > 0 && lastResults[0].type !== 'equip') {
-        resBox.innerHTML = lastResults
+        let displayList = lastResults;
+        let summaryHtml = '';
+        if (isMegaInsect) {
+          let newInsects = 0;
+          let upgrades = 0;
+          let totalCoinsBack = 0;
+          const coinGroups = {};
+          const specials = [];
+          for (const r of lastResults) {
+            if (r.type === 'insect') {
+              newInsects += 1;
+              specials.push(r);
+            } else if (r.type === 'upgrade') {
+              upgrades += 1;
+              specials.push(r);
+            } else if (r.type === 'coins') {
+              const amt = Number(r.amount) || 0;
+              totalCoinsBack += amt;
+              if (!coinGroups[r.rarity]) coinGroups[r.rarity] = { type: 'coins', rarity: r.rarity, count: 0, total: 0 };
+              coinGroups[r.rarity].count += 1;
+              coinGroups[r.rarity].total += amt;
+            }
+          }
+          summaryHtml =
+            '<div class="gacha-summary">🎊 鳴蟲夥伴百連抽戰果：' +
+            '新夥伴 ×' + newInsects + ' 位｜秘笈強化 ×' + upgrades + ' 次｜返還金音幣 +' + totalCoinsBack.toLocaleString() + ' ♪</div>';
+          const coinCards = ['SSR', 'SR', 'R']
+            .filter((rar) => coinGroups[rar])
+            .map((rar) => ({
+              type: 'coins',
+              rarity: rar,
+              label: (rar === 'SSR' ? '金音幣大福袋' : rar === 'SR' ? '閃亮金音幣' : '夏夜小音幣') +
+                ' ×' + coinGroups[rar].count + '（共 +' + coinGroups[rar].total.toLocaleString() + ' ♪）',
+            }));
+          displayList = specials.concat(coinCards);
+        }
+        resBox.innerHTML = summaryHtml + displayList
           .map(
             (r) =>
               '<div class="gacha-drop ' + r.rarity + '">' +
@@ -2036,6 +2103,9 @@
       };
       $('btn-gacha-1').addEventListener('click', () => doGacha(1));
       $('btn-gacha-5').addEventListener('click', () => doGacha(5));
+      if ($('btn-gacha-100')) {
+        $('btn-gacha-100').addEventListener('click', () => doGacha(100));
+      }
 
       // 成就一鍵全領
       $('btn-claim-all').addEventListener('click', () => {

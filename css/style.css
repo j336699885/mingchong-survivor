@@ -104,6 +104,13 @@ button {
   box-shadow: 0 4px 0 #9a6000;
 }
 
+.btn.coral {
+  background: linear-gradient(135deg, #ff7b54, #ef476f);
+  color: #ffffff;
+  border-color: #7f1d1d;
+  box-shadow: 0 4px 0 #7f1d1d;
+}
+
 .btn.secondary {
   background: var(--card-soft);
 }
@@ -1721,6 +1728,25 @@ button {
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 10px;
   margin-top: 12px;
+}
+
+.gacha-results.is-mega {
+  max-height: 48vh;
+  overflow-y: auto;
+  padding-right: 4px;
+  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+}
+
+.gacha-summary {
+  grid-column: 1 / -1;
+  background: var(--amber-bg);
+  border: 2px solid #b45309;
+  border-radius: 14px;
+  padding: 10px 14px;
+  font-weight: 900;
+  font-size: 0.9rem;
+  color: var(--ink);
+  text-align: center;
 }
 
 .gacha-drop {

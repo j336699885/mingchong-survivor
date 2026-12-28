@@ -1318,6 +1318,67 @@ await testAsync('裝備擴容三方案：精簡編碼無損還原、批次分解
   assert.deepEqual(loadSmall.save.equipmentInventory, []);
 });
 
+test('敵人放大20%、地圖道具與紅燈籠圖示繪製、扭蛋雙池100連抽', () => {
+  const calls = [];
+  const mockCtx = {
+    save() {}, restore() {}, translate() {}, scale() {}, rotate() {},
+    setTransform() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {},
+    arc() {}, ellipse() {}, rect() {}, fill() {}, stroke() {}, fillRect() {},
+    strokeRect() {}, clearRect() {}, fillText() {}, strokeText() {},
+    quadraticCurveTo() {}, arcTo() {},
+    createRadialGradient() { return { addColorStop() {} }; },
+    globalAlpha: 1, fillStyle: '', strokeStyle: '', lineWidth: 1,
+    lineCap: 'round', lineJoin: 'round', font: '', textAlign: 'center', textBaseline: 'middle',
+  };
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/sprites.js', 'js/engine.js']);
+  const D = sb.MCS.Data;
+  const S = sb.MCS.Storage;
+  const SP = sb.MCS.Sprites;
+
+  // 全部 7 種地圖道具（含改版紅燈籠）渲染無例外
+  for (const kind of ['xp', 'coin', 'heal', 'magnet', 'bomb', 'chest', 'lantern']) {
+    SP.drawProp(mockCtx, { kind, tier: 3, phase: 0 }, 100, 100, 1.5);
+  }
+
+  // 驗證 engine 繪製敵人比例放大 20%
+  const origDrawEnemy = SP.drawEnemy;
+  const seenScales = [];
+  SP.drawEnemy = (ctx, id, x, y, sc, t, opts) => {
+    seenScales.push({ id, sc });
+    return origDrawEnemy(ctx, id, x, y, sc, t, opts);
+  };
+  const mockCanvas = { width: 960, height: 600, style: {}, getContext: () => mockCtx, addEventListener() {} };
+  sb.innerWidth = 960;
+  sb.innerHeight = 600;
+  sb.devicePixelRatio = 1;
+  const eng = sb.MCS.Engine.createEngine({ canvas: mockCanvas });
+  eng.resize();
+  eng.startRun('cicada', 'normal');
+  eng.spawnEnemy('ant', false, { x: 40, y: 0 });
+  eng.spawnEnemy('hornet_boss', false, { x: -40, y: 0 });
+  eng.render();
+  const antScale = seenScales.find((x) => x.id === 'ant')?.sc;
+  const bossScale = seenScales.find((x) => x.id === 'hornet_boss')?.sc;
+  assert.ok(Math.abs(antScale - 1.2) < 0.001, `一般敵人渲染縮放應為 1.2，目前 ${antScale}`);
+  assert.ok(Math.abs(bossScale - 1.45 * 1.2) < 0.001, `Boss 渲染縮放應為 1.74，目前 ${bossScale}`);
+
+  // 雙池 100 連抽邏輯
+  S.reset();
+  assert.equal(D.GACHA_MEGA_COST, 7200);
+  assert.equal(D.EQUIP_GACHA_MEGA_COST, 5400);
+  S.get().coins = 20000;
+  const insMega = S.rollGacha(100);
+  assert.equal(insMega.ok, true);
+  assert.equal(insMega.cost, 7200);
+  assert.equal(insMega.results.length, 100);
+
+  const eqMega = S.rollEquipGacha(100);
+  assert.equal(eqMega.ok, true);
+  assert.equal(eqMega.cost, 5400);
+  assert.equal(eqMega.results.length, 100);
+  assert.equal(S.get().equipmentInventory.length, 100);
+});
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n結果：${results.length - failed.length}/${results.length} 通過`);
 if (failed.length > 0) process.exit(1);

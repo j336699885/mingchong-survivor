@@ -1363,7 +1363,7 @@
     ctx.globalAlpha = 1;
   }
 
-  // 繪製寶石 / 道具 / 燈籠 / 樂譜寶箱
+  // 繪製寶石 / 道具 / 紅木補給燈籠 / 樂譜寶箱
   function drawProp(ctx, prop, x, y, t) {
     const bob = Math.sin(t * 5 + (prop.phase || 0)) * 2.5;
     ctx.save();
@@ -1371,70 +1371,133 @@
 
     if (prop.kind === 'xp') {
       const color = prop.tier === 3 ? '#ffd166' : prop.tier === 2 ? '#80ed99' : '#72efdd';
-      const r = prop.tier === 3 ? 9 : prop.tier === 2 ? 7.5 : 6;
+      const inner = prop.tier === 3 ? '#fff3b0' : prop.tier === 2 ? '#c7f9cc' : '#caf0f8';
+      const r = prop.tier === 3 ? 15 : prop.tier === 2 ? 12 : 9.5;
+      ctx.fillStyle = prop.tier === 3 ? 'rgba(255, 209, 102, 0.25)' : 'rgba(114, 239, 221, 0.2)';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.25, 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = color;
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(0, -r);
-      ctx.lineTo(r * 0.8, 0);
+      ctx.lineTo(r * 0.82, 0);
       ctx.lineTo(0, r);
-      ctx.lineTo(-r * 0.8, 0);
+      ctx.lineTo(-r * 0.82, 0);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // 小光點
-      ctx.fillStyle = '#fff';
+      ctx.fillStyle = inner;
       ctx.beginPath();
-      ctx.arc(-r * 0.22, -r * 0.25, r * 0.22, 0, Math.PI * 2);
+      ctx.moveTo(0, -r * 0.65);
+      ctx.lineTo(r * 0.42, -r * 0.05);
+      ctx.lineTo(0, r * 0.25);
+      ctx.lineTo(-r * 0.42, -r * 0.05);
+      ctx.closePath();
+      ctx.fill();
+      // 小光點
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-r * 0.24, -r * 0.3, r * 0.2, 0, Math.PI * 2);
       ctx.fill();
     } else if (prop.kind === 'coin') {
+      ctx.fillStyle = 'rgba(255, 203, 59, 0.25)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 15.5, 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = '#ffcb3b';
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(0, 0, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#9a5b00';
-      ctx.font = 'bold 10px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('♪', 0, 0.5);
-    } else if (prop.kind === 'heal') {
-      ctx.fillStyle = '#ff6b81';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(-5, -1.8, 10, 3.6);
-      ctx.fillRect(-1.8, -5, 3.6, 10);
-    } else if (prop.kind === 'magnet') {
-      ctx.fillStyle = '#4ea8de';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, 11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.arc(0, 1, 5, Math.PI, 0, false);
-      ctx.stroke();
-    } else if (prop.kind === 'bomb') {
-      ctx.fillStyle = '#ffd166';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.arc(0, 0, 12, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#e76f51';
-      ctx.font = 'bold 13px sans-serif';
+      ctx.strokeStyle = '#ffe885';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 8.6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#7c4700';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('♪', 0, 0.8);
+    } else if (prop.kind === 'heal') {
+      ctx.fillStyle = 'rgba(255, 107, 129, 0.25)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 19, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ff4d6d';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 14.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-7.5, -2.6, 15, 5.2);
+      ctx.fillRect(-2.6, -7.5, 5.2, 15);
+    } else if (prop.kind === 'magnet') {
+      // 經典紅藍 U 型磁鐵
+      ctx.fillStyle = 'rgba(78, 168, 222, 0.26)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 21, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 15.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 左紅右藍馬蹄磁鐵
+      ctx.lineWidth = 5.5;
+      ctx.lineCap = 'butt';
+      ctx.strokeStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(0, 1, 7.5, Math.PI, Math.PI * 1.5, false);
+      ctx.stroke();
+      ctx.strokeStyle = '#2563eb';
+      ctx.beginPath();
+      ctx.arc(0, 1, 7.5, Math.PI * 1.5, 0, false);
+      ctx.stroke();
+      ctx.fillStyle = '#cbd5e1';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(-10.5, 1, 6, 6);
+      ctx.strokeRect(-10.5, 1, 6, 6);
+      ctx.fillRect(4.5, 1, 6, 6);
+      ctx.strokeRect(4.5, 1, 6, 6);
+    } else if (prop.kind === 'bomb') {
+      // 深紫星爆清場炸彈（與金幣完全區分）
+      const pulse = 1 + Math.sin(t * 9) * 0.06;
+      ctx.scale(pulse, pulse);
+      ctx.fillStyle = 'rgba(168, 85, 247, 0.28)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.fill();
+      // 導火線與火星
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(4, -14);
+      ctx.quadraticCurveTo(9, -20, 13, -18);
+      ctx.stroke();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(13, -18, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      // 炸彈本體
+      ctx.fillStyle = '#4c1d95';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 17px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('✦', 0, 0.5);
@@ -1442,35 +1505,77 @@
       // 金邊樂譜寶箱
       const pulse = 1 + Math.sin(t * 7) * 0.08;
       ctx.scale(pulse, pulse);
-      ctx.fillStyle = 'rgba(255, 215, 102, 0.28)';
+      ctx.fillStyle = 'rgba(255, 215, 102, 0.34)';
       ctx.beginPath();
-      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.arc(0, 0, 30, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#a45a28';
+      ctx.fillStyle = '#9a4d1e';
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 2.4;
-      roundRectPath(ctx, -14, -10, 28, 20, 5);
+      ctx.lineWidth = 2.6;
+      roundRectPath(ctx, -19, -14, 38, 28, 7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#c26d38';
+      roundRectPath(ctx, -19, -14, 38, 12, 6);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#ffd166';
-      ctx.fillRect(-14, -2, 28, 4.5);
-      ctx.fillRect(-4, -5, 8, 10);
+      ctx.fillRect(-19, -3.5, 38, 6);
+      ctx.strokeRect(-5.5, -6.5, 11, 13);
+      ctx.fillRect(-5.5, -6.5, 11, 13);
     } else if (prop.kind === 'lantern') {
-      // 可破壞的夏夜小燈籠
-      ctx.fillStyle = 'rgba(255, 219, 102, 0.24)';
+      // 可破壞的夏夜紅燈籠補給（朱紅燈籠＋木框流蘇，避免與金幣混淆）
+      const pulse = 1 + Math.sin(t * 4 + (prop.phase || 0)) * 0.05;
+      ctx.scale(pulse, pulse);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.25)';
       ctx.beginPath();
-      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#ffbe4f';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2.1;
+      // 上方吊環
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 10, 12, 0, 0, Math.PI * 2);
+      ctx.arc(0, -19, 4, 0, Math.PI * 2);
+      ctx.stroke();
+      // 下方流蘇
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-3, 15);
+      ctx.lineTo(-4.5, 22);
+      ctx.moveTo(0, 15);
+      ctx.lineTo(0, 24);
+      ctx.moveTo(3, 15);
+      ctx.lineTo(4.5, 22);
+      ctx.stroke();
+      // 朱紅燈籠本體
+      ctx.fillStyle = '#e63946';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.5;
+      roundRectPath(ctx, -14, -14, 28, 28, 10);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#5c3b1e';
-      ctx.fillRect(-6, -13, 12, 3);
-      ctx.fillRect(-5, 10, 10, 3);
+      // 中央暖光亮面與竹骨橫紋
+      ctx.fillStyle = '#ff758f';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 8, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-13, -5);
+      ctx.lineTo(13, -5);
+      ctx.moveTo(-13, 5);
+      ctx.lineTo(13, 5);
+      ctx.stroke();
+      // 上下深木蓋座
+      ctx.fillStyle = '#4a2c18';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.fillRect(-10, -17, 20, 4.5);
+      ctx.strokeRect(-10, -17, 20, 4.5);
+      ctx.fillRect(-9, 12.5, 18, 4.5);
+      ctx.strokeRect(-9, 12.5, 18, 4.5);
     }
 
     ctx.restore();

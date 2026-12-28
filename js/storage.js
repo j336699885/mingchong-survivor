@@ -687,8 +687,8 @@
     const rand = rngFn || Math.random;
     const D = MCS.Data;
     const s = get();
-    const n = count === 5 ? 5 : 1;
-    const cost = n === 5 ? D.GACHA_MULTI_COST : D.GACHA_SINGLE_COST;
+    const n = count === 100 ? 100 : count === 5 ? 5 : 1;
+    const cost = n === 100 ? D.GACHA_MEGA_COST : n === 5 ? D.GACHA_MULTI_COST : D.GACHA_SINGLE_COST;
     if (s.coins < cost) return { ok: false, reason: 'not_enough_coins' };
 
     s.coins -= cost;
@@ -792,8 +792,8 @@
     const rand = rngFn || Math.random;
     const D = MCS.Data;
     const s = get();
-    const n = count === 5 ? 5 : 1;
-    const cost = n === 5 ? D.EQUIP_GACHA_MULTI_COST : D.EQUIP_GACHA_SINGLE_COST;
+    const n = count === 100 ? 100 : count === 5 ? 5 : 1;
+    const cost = n === 100 ? D.EQUIP_GACHA_MEGA_COST : n === 5 ? D.EQUIP_GACHA_MULTI_COST : D.EQUIP_GACHA_SINGLE_COST;
     if (s.coins < cost) return { ok: false, reason: 'not_enough_coins', cost };
     if (s.equipmentInventory.length + n > D.EQUIP_MAX_INVENTORY) {
       return { ok: false, reason: 'inventory_full' };

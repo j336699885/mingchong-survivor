@@ -1797,7 +1797,7 @@
         const angle = Math.atan2(dy, dx);
         const offscreen = sx < 24 || sx > viewW - 24 || sy < 72 || sy > viewH - 24;
         let ix = sx;
-        let iy = sy - e.radius * 1.45 - 20;
+        let iy = sy - e.radius * 1.75 - 20;
 
         if (offscreen) {
           const rdx = sx - boxCx;
@@ -1869,7 +1869,7 @@
       for (const pr of state.props) {
         const sx = pr.x + ox;
         const sy = pr.y + oy;
-        if (sx < -40 || sx > viewW + 40 || sy < -40 || sy > viewH + 40) continue;
+        if (sx < -60 || sx > viewW + 60 || sy < -60 || sy > viewH + 60) continue;
         SP.drawProp(ctx, pr, sx, sy, t);
       }
 
@@ -1938,12 +1938,12 @@
         ctx.restore();
       }
 
-      // 敵人
+      // 敵人（統一放大 20%）
       for (const e of state.enemies) {
         const sx = e.x + ox;
         const sy = e.y + oy;
-        if (sx < -80 || sx > viewW + 80 || sy < -80 || sy > viewH + 80) continue;
-        const sc = e.isBoss ? 1.45 : e.isElite ? 1.3 : 1.0;
+        if (sx < -104 || sx > viewW + 104 || sy < -104 || sy > viewH + 104) continue;
+        const sc = (e.isBoss ? 1.45 : e.isElite ? 1.3 : 1.0) * 1.2;
         SP.drawEnemy(ctx, e.id, sx, sy, sc, t, {
           flip: e.facing < 0,
           hitFlash: e.hitFlash > 0,
