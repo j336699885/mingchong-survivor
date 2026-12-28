@@ -76,6 +76,7 @@
     let menuAnimId = null;
     let bossBannerTimer = null;
     let lastLevelChoices = null;
+    let chestOpenedAt = 0;
     let fiveEvoState = null;
     let pendingConfirmFn = null;
 
@@ -642,6 +643,7 @@
         )
         .join('');
       $('chest-coins').textContent = '+' + chestRes.coins + ' 金音幣';
+      chestOpenedAt = (typeof performance !== 'undefined' ? performance.now() : Date.now());
       $('scr-chest').classList.remove('hidden');
     }
 
@@ -1774,7 +1776,7 @@
           ],
           points: [
             '存活滿 <b>5:00</b> 擊退森林指揮官即算通關；撐到 <b>10:00</b> 會登場「寂靜夜神」，比拼誰打出的 Boss 傷害最高！',
-            '<b>鍵盤快捷鍵</b>：升級選卡／領寶箱按 <b>1 / 2 / 3</b>、重骰卡片按 <b>R</b>、暫停按 <b>Esc / P</b>。',
+            '<b>鍵盤快捷鍵</b>：升級選卡按 <b>1 / 2 / 3</b>、重骰卡片按 <b>R</b>、開寶箱後按<b>任意鍵</b>繼續、暫停按 <b>Esc / P</b>。',
             '升級三選一與寶箱連開時都已支援快速連按，不會再誤觸或遺漏進化卡片。',
           ],
         },
@@ -2831,7 +2833,9 @@
         }
 
         if (!$('scr-chest').classList.contains('hidden')) {
-          if (keyDigit === 1 && !e.repeat) {
+          const modifierKeys = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'NumLock', 'ScrollLock']);
+          const nowMs = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+          if (!e.repeat && !modifierKeys.has(e.key) && nowMs - chestOpenedAt >= 350) {
             e.preventDefault();
             $('btn-chest-ok').click();
           }
