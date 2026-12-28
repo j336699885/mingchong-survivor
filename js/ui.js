@@ -1261,12 +1261,12 @@
       if (summary.finalBossSpawned || summary.finalBossDamage > 0) {
         $('result-title').textContent = '⚡ 最終 BOSS 挑戰結算';
         $('result-subtitle').textContent = '你對寂靜夜神造成了 ' + (summary.finalBossDamage || 0).toLocaleString() + ' 點傷害，成績已記入夏夜排行榜！';
-      } else if (summary.quitEarly) {
-        $('result-title').textContent = '🎵 本輪演奏已結束';
-        $('result-subtitle').textContent = '已結算本場獲得的 +' + summary.coins + ' 金音幣與紀錄！';
       } else if (summary.victory) {
         $('result-title').textContent = '🎊 夏夜大合奏成功！';
         $('result-subtitle').textContent = '你守護了森林的夏夜歌聲，成績已記入排行榜！';
+      } else if (summary.quitEarly) {
+        $('result-title').textContent = '🎵 本輪演奏已結束';
+        $('result-subtitle').textContent = '已結算本場獲得的 +' + summary.coins + ' 金音幣與紀錄！';
       } else {
         $('result-title').textContent = '🌙 音樂會暫時落幕';
         $('result-subtitle').textContent = '撐到 10:00 挑戰最終 BOSS 寂靜夜神吧！成績已記入排行榜。';
@@ -1599,7 +1599,7 @@
         if (!st.unlockedInsects.includes(bugdexSelectedId)) {
           MCS.Audio.playClick();
           $('scr-bugdex').classList.add('hidden');
-          openGacha();
+          openGacha('insect');
           return;
         }
         MCS.Storage.selectInsect(bugdexSelectedId);

@@ -57,6 +57,17 @@
     return /^https?:\/\//i.test(raw) ? raw : '';
   }
 
+  function fetchWithTimeout(url, options, timeoutMs) {
+    const ms = timeoutMs || 12000;
+    if (typeof root.AbortController !== 'function') {
+      return root.fetch(url, options);
+    }
+    const ctrl = new root.AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms);
+    const mergedOpts = Object.assign({}, options || {}, { signal: ctrl.signal });
+    return root.fetch(url, mergedOpts).finally(() => clearTimeout(timer));
+  }
+
   function validateAccount(raw) {
     const account = String(raw || '').trim();
     return ACCOUNT_RE.test(account) ? account : null;
@@ -178,7 +189,7 @@
       if (authenticated) {
         MCS.Storage.setAccountKey('stu_' + user.account);
         await pullCloudSave();
-        syncState = 'saved';
+        if (syncState !== 'error') syncState = 'saved';
       } else {
         MCS.Storage.setAccountKey('guest');
         syncState = 'local';
@@ -246,7 +257,7 @@
           'action=load_save&account=' + encodeURIComponent(targetAccount) +
           '&password=' + encodeURIComponent(DEFAULT_PASSWORD) +
           '&_t=' + Date.now();
-        const res = await root.fetch(url, { cache: 'no-store', redirect: 'follow' });
+        const res = await fetchWithTimeout(url, { cache: 'no-store', redirect: 'follow' }, 12000);
         if (!res.ok) throw new Error('load_failed');
         const data = await res.json();
         if (!data || data.ok === false) throw new Error('load_failed');
@@ -413,14 +424,14 @@
           password: DEFAULT_PASSWORD,
           save: snap,
         });
-        pendingSnapshot = null;
-        queuedSnapshot = null;
         try {
           const sent = root.navigator.sendBeacon(
             gasUrl,
             new Blob([gasPayload], { type: 'text/plain;charset=utf-8' })
           );
           if (sent) {
+            pendingSnapshot = null;
+            queuedSnapshot = null;
             lastBeaconAt = Date.now();
             return;
           }
@@ -504,7 +515,7 @@
         user = data.user;
         MCS.Storage.setAccountKey('stu_' + user.account);
         await pullCloudSave();
-        syncState = 'saved';
+        if (syncState !== 'error') syncState = 'saved';
         notify();
         return { ok: true, user };
       } catch (_) {
@@ -614,7 +625,7 @@
         try {
           const sep = gasUrl.includes('?') ? '&' : '?';
           const url = gasUrl + sep + 'action=leaderboard&period=' + encodeURIComponent(p) + '&_t=' + Date.now();
-          const res = await root.fetch(url, { cache: 'no-store', redirect: 'follow' });
+          const res = await fetchWithTimeout(url, { cache: 'no-store', redirect: 'follow' }, 12000);
           if (res.ok) {
             const data = await res.json();
             if (data && data.ok !== false) return Object.assign({}, data, { source: 'cloud' });

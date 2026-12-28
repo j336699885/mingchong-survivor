@@ -247,6 +247,7 @@
 
     function pause() {
       if (!state) return;
+      clearInput();
       state.paused = true;
     }
 
@@ -254,6 +255,7 @@
       if (!state || state.ended) return;
       state.paused = false;
       lastTs = 0;
+      triggerLevelUpIfNeeded();
     }
 
     function stop() {
@@ -998,6 +1000,7 @@
       state.paused = false;
       lastTs = 0;
       emitHud();
+      triggerLevelUpIfNeeded();
     }
 
     function rerollChoices() {
@@ -1123,27 +1126,32 @@
       return buildSummary(false, { quitEarly: true });
     }
 
+    function triggerLevelUpIfNeeded() {
+      if (!state || state.ended || state.paused) return false;
+      if (state.xp < state.xpNext) return false;
+      state.xp -= state.xpNext;
+      state.level += 1;
+      state.xpNext = MCS.Data.getXpRequired(state.level);
+      if (state.stats.levelHealPct > 0) {
+        state.player.hp = Math.min(
+          state.player.maxHp,
+          state.player.hp + Math.round(state.player.maxHp * state.stats.levelHealPct)
+        );
+      }
+      getAudio().playLevelUp();
+      clearInput();
+      state.pendingChoices = generateLevelUpChoices();
+      state.paused = true;
+      onLevelUp(state.pendingChoices, state.level, state.rerollsLeft);
+      return true;
+    }
+
     function gainXp(val) {
       state.xp += val * state.stats.xpMult;
       state.gemCombo = Math.min(20, state.gemCombo + 1);
       state.gemComboTimer = 0.65;
       getAudio().playGem(state.gemCombo);
-
-      if (state.xp >= state.xpNext) {
-        state.xp -= state.xpNext;
-        state.level += 1;
-        state.xpNext = MCS.Data.getXpRequired(state.level);
-        if (state.stats.levelHealPct > 0) {
-          state.player.hp = Math.min(
-            state.player.maxHp,
-            state.player.hp + Math.round(state.player.maxHp * state.stats.levelHealPct)
-          );
-        }
-        getAudio().playLevelUp();
-        state.pendingChoices = generateLevelUpChoices();
-        state.paused = true;
-        onLevelUp(state.pendingChoices, state.level, state.rerollsLeft);
-      }
+      triggerLevelUpIfNeeded();
     }
 
     // 核心物理與 AI 更新（純資料更新，可供 Node headless 測試直接呼叫）
@@ -1671,9 +1679,11 @@
             addFloatingText(p.x, p.y - 30, '清音大掃除！', '#ffd166', 1.3);
           } else if (pr.kind === 'chest') {
             const chestRes = openChest();
+            clearInput();
             state.paused = true;
             onChest(chestRes);
           }
+          if (state.paused || state.ended) break;
         }
       }
 

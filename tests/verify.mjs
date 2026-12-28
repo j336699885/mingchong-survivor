@@ -1092,6 +1092,94 @@ await testAsync('風險修復回歸測試：試算表存檔上限、多 Boss 血
   assert.equal(loadCalls, loadsBefore + 1, '手動強制同步應正常拉取雲端檔');
 });
 
+await testAsync('後續營運追查修復：超限裝備優先保留穿戴/高稀有、寶箱升級不重疊、Beacon 失敗改走一般存檔', async () => {
+  // 1. 超過 200 件裝備的舊存檔，應優先保留已穿戴（即使在陣列尾端）與 UR/SSR，不得盲目截斷
+  const sb1 = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/engine.js']);
+  const D = sb1.MCS.Data;
+  const inv = [];
+  for (let i = 1; i <= 250; i++) {
+    inv.push({
+      uid: 'eq_' + i,
+      insectId: 'cicada',
+      slot: D.EQUIP_SLOTS[i % D.EQUIP_SLOTS.length].id,
+      rarity: i === 250 ? 'N' : i >= 240 ? 'UR' : 'N',
+      level: 0,
+      obtainedAt: 1000 + i,
+    });
+  }
+  const legacySave = {
+    coins: 500,
+    equipmentInventory: inv,
+    equippedGear: { cicada: { [inv[249].slot]: 'eq_250' } },
+  };
+  sb1.MCS.Storage.hydrateFromRemote(legacySave);
+  const afterSanitize = sb1.MCS.Storage.get();
+  assert.equal(afterSanitize.equipmentInventory.length, D.EQUIP_MAX_INVENTORY);
+  assert.ok(afterSanitize.equipmentInventory.some((x) => x.uid === 'eq_250'), '陣列尾端的已穿戴裝備必須保留');
+  assert.ok(afterSanitize.equipmentInventory.some((x) => x.uid === 'eq_245' && x.rarity === 'UR'), '高稀有 UR 裝備應優先於普通 N 裝備保留');
+  assert.equal(afterSanitize.equippedGear.cicada[inv[249].slot], 'eq_250');
+
+  // 2. 同幀重疊拾取寶箱＋足夠升級的經驗寶石，不得同時彈出兩個彈窗；且單顆超高經驗寶石應能依序連升
+  let chestOpens = 0;
+  let levelUps = 0;
+  const eng = sb1.MCS.Engine.createEngine({
+    onChest: () => { chestOpens += 1; },
+    onLevelUp: () => { levelUps += 1; },
+  });
+  eng.startRun('cicada', 'normal');
+  const st = eng.getState();
+  // 注意 props 是從尾端往前掃描：先放 xp 再放 chest，模擬 killEnemy 同時掉落兩者
+  st.props.push({ kind: 'xp', x: st.player.x, y: st.player.y, value: 80, tier: 3, phase: 0 });
+  st.props.push({ kind: 'chest', x: st.player.x, y: st.player.y, phase: 0 });
+  eng.step(0.05);
+  assert.equal(chestOpens, 1, '同幀只應開啟寶箱');
+  assert.equal(levelUps, 0, '開啟寶箱暫停期間不得同幀疊開升級選卡');
+  assert.equal(st.paused, true);
+
+  // 關閉寶箱繼續遊戲，下一幀拾取經驗寶石並觸發連升
+  eng.resume();
+  eng.step(0.05);
+  assert.equal(levelUps, 1, '領完寶箱後再拾取經驗應正常觸發第 1 次升級');
+  assert.equal(st.paused, true);
+  // 選完卡後因剩餘 XP 仍足夠升級，應自動接續第 2 次升級選卡
+  eng.applyChoice(st.pendingChoices[0]);
+  assert.equal(levelUps, 2, '剩餘經驗足夠時應依序觸發下一次升級');
+  eng.applyChoice(st.pendingChoices[0]);
+
+  // 3. sendBeacon 回傳 false 時，待送存檔不得遺失，必須退回一般 POST 寫入
+  const cloud = new Map();
+  const store = new Map();
+  const sb2 = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/cloud-config.js', 'js/auth.js']);
+  sb2.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+  };
+  sb2.navigator = { sendBeacon: () => false };
+  sb2.Blob = class MockBlob { constructor(parts, opts) { this.parts = parts; this.opts = opts; } };
+  sb2.location = { protocol: 'https:', hostname: 'j336699885.github.io' };
+  sb2.MCS.CLOUD_API_URL = 'https://script.google.com/macros/s/TEST_ID/exec';
+  sb2.fetch = async (url, opts = {}) => {
+    if (opts.method === 'POST') {
+      const body = JSON.parse(opts.body);
+      if (body.action === 'save_account') {
+        cloud.set(body.account, JSON.parse(JSON.stringify(body.save)));
+        return { ok: true, json: async () => ({ ok: true }) };
+      }
+    }
+    if (String(url).includes('action=load_save')) {
+      return { ok: true, json: async () => ({ ok: true, save: null }) };
+    }
+    return { ok: false, json: async () => ({ ok: false }) };
+  };
+  await sb2.MCS.Auth.init();
+  await sb2.MCS.Auth.loginWithCredentials('50103', '0000');
+  sb2.MCS.Storage.get().coins = 888;
+  sb2.MCS.Storage.save();
+  await sb2.MCS.Auth.flushCloudSave({ beacon: true });
+  assert.equal(cloud.get('50103').coins, 888, 'sendBeacon 失敗時必須 fallback 送出待存檔');
+});
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n結果：${results.length - failed.length}/${results.length} 通過`);
 if (failed.length > 0) process.exit(1);

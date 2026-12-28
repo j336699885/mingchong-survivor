@@ -164,8 +164,9 @@
       sfx: raw.settings && typeof raw.settings.sfx === 'boolean' ? raw.settings.sfx : true,
     };
 
-    // 專屬裝備收藏庫與角色穿戴欄位驗證
-    const cleanInv = [];
+    // 專屬裝備收藏庫與角色穿戴欄位驗證（超過上限時優先保留已穿戴與高稀有度／高等級裝備）
+    const MAX_PARSE_INV = 500;
+    const rawValidInv = [];
     const seenUids = new Set();
     let maxSeq = 0;
     if (Array.isArray(raw.equipmentInventory)) {
@@ -181,7 +182,7 @@
         seenUids.add(uid);
         const m = /^eq_(\d+)$/.exec(uid);
         if (m) maxSeq = Math.max(maxSeq, Number(m[1]));
-        cleanInv.push({
+        rawValidInv.push({
           uid,
           insectId: item.insectId,
           slot: item.slot,
@@ -189,13 +190,45 @@
           level: lv,
           obtainedAt,
         });
-        if (cleanInv.length >= D.EQUIP_MAX_INVENTORY) break;
+        if (rawValidInv.length >= MAX_PARSE_INV) break;
       }
     }
+
+    const rawInvByUid = new Map(rawValidInv.map((x) => [x.uid, x]));
+    const prelimEquippedUids = new Set();
+    const cleanEquipped = {};
+    if (raw.equippedGear && typeof raw.equippedGear === 'object') {
+      for (const [insId, slotsObj] of Object.entries(raw.equippedGear)) {
+        if (!D.INSECT_MAP[insId] || !slotsObj || typeof slotsObj !== 'object') continue;
+        for (const [slotId, uid] of Object.entries(slotsObj)) {
+          if (!D.EQUIP_SLOT_MAP[slotId]) continue;
+          const found = rawInvByUid.get(String(uid || ''));
+          if (found && found.insectId === insId && found.slot === slotId) {
+            prelimEquippedUids.add(found.uid);
+          }
+        }
+      }
+    }
+
+    let cleanInv = rawValidInv;
+    if (rawValidInv.length > D.EQUIP_MAX_INVENTORY) {
+      cleanInv = rawValidInv
+        .slice()
+        .sort((a, b) => {
+          const eqDiff = (prelimEquippedUids.has(b.uid) ? 1 : 0) - (prelimEquippedUids.has(a.uid) ? 1 : 0);
+          if (eqDiff !== 0) return eqDiff;
+          const rankA = D.EQUIP_RARITY_MAP[a.rarity] ? D.EQUIP_RARITY_MAP[a.rarity].rank : 0;
+          const rankB = D.EQUIP_RARITY_MAP[b.rarity] ? D.EQUIP_RARITY_MAP[b.rarity].rank : 0;
+          if (rankB !== rankA) return rankB - rankA;
+          if (b.level !== a.level) return b.level - a.level;
+          return b.obtainedAt - a.obtainedAt;
+        })
+        .slice(0, D.EQUIP_MAX_INVENTORY);
+    }
+
     merged.equipmentInventory = cleanInv;
     const invByUid = new Map(cleanInv.map((x) => [x.uid, x]));
 
-    const cleanEquipped = {};
     if (raw.equippedGear && typeof raw.equippedGear === 'object') {
       for (const [insId, slotsObj] of Object.entries(raw.equippedGear)) {
         if (!D.INSECT_MAP[insId] || !slotsObj || typeof slotsObj !== 'object') continue;
