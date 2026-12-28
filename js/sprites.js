@@ -38,6 +38,14 @@
     'bell_meteor',
     'earth_drum',
     'firefly_orbit',
+    'bamboo_cicada',
+    'jaw_slash',
+    'iron_fist',
+    'chili_flame',
+    'purple_lightning',
+    'kunai_fan',
+    'ice_shave',
+    'whirlwind_kick',
   ]);
   const NANO_CHAR_IDS = new Set([
     'cicada', 'cricket', 'katydid', 'bellcricket',
