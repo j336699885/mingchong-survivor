@@ -382,9 +382,10 @@
           MCS.Audio.unlock();
           MCS.Audio.playClick();
           const idx = Number(btn.dataset.idx);
-          $('scr-levelup').classList.add('hidden');
-          engine.applyChoice(choices[idx]);
+          const picked = choices[idx];
           lastLevelChoices = null;
+          $('scr-levelup').classList.add('hidden');
+          engine.applyChoice(picked);
         });
       });
 
@@ -2124,21 +2125,39 @@
         showScreen('menu');
       });
 
-      // 鍵盤快捷鍵（1/2/3 選卡、R 重骰、Esc 關閉彈窗、Esc/P 暫停）
+      // 鍵盤快捷鍵（1/2/3 選卡與寶箱確認、R 重骰、Esc 關閉彈窗、Esc/P 暫停）
       root.addEventListener('keydown', (e) => {
         const tag = (e.target && e.target.tagName ? String(e.target.tagName) : '').toUpperCase();
         const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
         if (isTyping && e.code !== 'Escape') return;
 
+        const keyDigit = e.key === '1' || e.code === 'Digit1' || e.code === 'Numpad1'
+          ? 1
+          : e.key === '2' || e.code === 'Digit2' || e.code === 'Numpad2'
+            ? 2
+            : e.key === '3' || e.code === 'Digit3' || e.code === 'Numpad3'
+              ? 3
+              : 0;
+
+        if (!$('scr-chest').classList.contains('hidden')) {
+          if (keyDigit === 1 && !e.repeat) {
+            e.preventDefault();
+            $('btn-chest-ok').click();
+          }
+          return;
+        }
+
         if (!$('scr-levelup').classList.contains('hidden')) {
-          if (e.key === '1' || e.key === '2' || e.key === '3') {
-            const idx = Number(e.key) - 1;
+          if (keyDigit >= 1 && keyDigit <= 3 && !e.repeat) {
+            const idx = keyDigit - 1;
             if (lastLevelChoices && lastLevelChoices[idx]) {
-              $('scr-levelup').classList.add('hidden');
-              engine.applyChoice(lastLevelChoices[idx]);
+              e.preventDefault();
+              const picked = lastLevelChoices[idx];
               lastLevelChoices = null;
+              $('scr-levelup').classList.add('hidden');
+              engine.applyChoice(picked);
             }
-          } else if (e.key === 'r' || e.key === 'R') {
+          } else if ((e.key === 'r' || e.key === 'R' || e.code === 'KeyR') && !e.repeat) {
             $('btn-reroll').click();
           }
           return;
