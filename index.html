@@ -10,16 +10,16 @@
   <meta property="og:description" content="28 位鳴蟲與江湖蟀王夥伴、14 種招式與金色大合奏進化、鳴蟲發聲圖鑑與鈴蟲氣溫計，點開就能直接玩！" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2312362b'/%3E%3Ccircle cx='32' cy='34' r='18' fill='%23ffd166' stroke='%23173b2e' stroke-width='3'/%3E%3Ctext x='32' y='42' font-size='26' text-anchor='middle'%3E%E2%99%AA%3C/text%3E%3C/svg%3E" />
   <title>鳴蟲倖存者：夏夜大合奏</title>
-  <link rel="stylesheet" href="css/style.css?v=20261228c" />
-  <script defer src="js/data.js?v=20261228c"></script>
-  <script defer src="js/storage.js?v=20261228c"></script>
-  <script defer src="js/cloud-config.js?v=20261228c"></script>
-  <script defer src="js/auth.js?v=20261228c"></script>
-  <script defer src="js/audio.js?v=20261228c"></script>
-  <script defer src="js/sprites.js?v=20261228c"></script>
-  <script defer src="js/engine.js?v=20261228c"></script>
-  <script defer src="js/ui.js?v=20261228c"></script>
-  <script defer src="js/main.js?v=20261228c"></script>
+  <link rel="stylesheet" href="css/style.css?v=20261228d" />
+  <script defer src="js/data.js?v=20261228d"></script>
+  <script defer src="js/storage.js?v=20261228d"></script>
+  <script defer src="js/cloud-config.js?v=20261228d"></script>
+  <script defer src="js/auth.js?v=20261228d"></script>
+  <script defer src="js/audio.js?v=20261228d"></script>
+  <script defer src="js/sprites.js?v=20261228d"></script>
+  <script defer src="js/engine.js?v=20261228d"></script>
+  <script defer src="js/ui.js?v=20261228d"></script>
+  <script defer src="js/main.js?v=20261228d"></script>
 </head>
 <body>
   <canvas id="game-canvas" aria-label="鳴蟲倖存者遊戲畫面"></canvas>
@@ -366,16 +366,29 @@
 
   <!-- ===== 暫停 ===== -->
   <section id="scr-pause" class="modal hidden">
-    <div class="modal-box narrow">
-      <h2 style="margin:0 0 10px">⏸ 暫停演奏</h2>
-      <div id="pause-summary" class="info-block" style="text-align:left;margin-bottom:12px"></div>
-      <div class="sound-row" style="margin-bottom:14px">
-        <button type="button" class="btn small secondary" id="btn-pause-bgm">🎵 音樂開</button>
-        <button type="button" class="btn small secondary" id="btn-pause-sfx">🔊 音效開</button>
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2>⏸ 暫停演奏</h2>
+        <div class="sound-row" style="margin:0">
+          <button type="button" class="btn small secondary" id="btn-pause-bgm">🎵 音樂開</button>
+          <button type="button" class="btn small secondary" id="btn-pause-sfx">🔊 音效開</button>
+        </div>
       </div>
-      <p class="muted" style="font-size:0.84rem">操作：電腦 WASD / 方向鍵｜手機或滑鼠在畫面任意處拖曳移動</p>
-      <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px">
-        <button type="button" class="btn primary big" id="btn-resume">繼續演奏</button>
+
+      <div id="pause-summary" class="info-block" style="text-align:left;margin-bottom:12px"></div>
+
+      <h3 class="pause-section-title">📊 目前角色各項數值</h3>
+      <div id="pause-stats" class="pause-stats-grid"></div>
+
+      <h3 class="pause-section-title">⚔️ 目前招式詳細資料</h3>
+      <div id="pause-weapons" class="pause-weapons-list"></div>
+
+      <h3 class="pause-section-title">✨ 目前被動道具</h3>
+      <div id="pause-passives" class="pause-passives-list"></div>
+
+      <p class="muted" style="font-size:0.82rem;margin:10px 0 0">操作：電腦 WASD / 方向鍵｜Esc / P 暫停與繼續｜手機或滑鼠在畫面任意處拖曳移動</p>
+      <div class="pause-actions-row">
+        <button type="button" class="btn primary big" id="btn-resume">▶ 繼續演奏</button>
         <button type="button" class="btn secondary" id="btn-pause-recipes">📖 查看技能合成表</button>
         <button type="button" class="btn gold" id="btn-pause-restart">重新開始（結算本輪金音幣）</button>
         <button type="button" class="btn secondary" id="btn-pause-menu">結束本輪並結算金音幣</button>

@@ -1421,17 +1421,128 @@
       renderLbList($('lb-time-list'), data.topTime, (r) => formatTime(r.playTime), myAccount);
     }
 
-    // 暫停
+    // 暫停（顯示角色各項數值與招式詳細資料）
+    function formatWeaponDetailMetrics(w, def, st) {
+      const baseStat = w.evolved ? def.evolution.stats : def.stats[Math.max(0, w.level - 1)];
+      if (!baseStat) return '';
+      const areaMult = st.stats.area || 1;
+      const cdMult = st.stats.cooldown || 1;
+      const mightMult = st.stats.might || 1;
+      const effectiveDmg = Math.max(1, Math.round((baseStat.dmg || 0) * mightMult));
+      const effectiveCd = w.id === 'firefly_orbit'
+        ? baseStat.cd
+        : Math.max(0.05, Math.round(baseStat.cd * cdMult * 100) / 100);
+
+      const parts = [
+        '單擊傷害 ' + effectiveDmg + '（基礎 ' + baseStat.dmg + '）',
+        (w.id === 'firefly_orbit' ? '攻擊間隔 ' : '冷卻 ') + effectiveCd.toFixed(2) + '秒',
+      ];
+      if (baseStat.count) parts.push('數量 ' + baseStat.count);
+      if (baseStat.strikes) parts.push('雷擊 ' + baseStat.strikes + '道×連鎖 ' + (baseStat.chains || 1));
+      if (baseStat.radius) parts.push('範圍半徑 ' + Math.round(baseStat.radius * areaMult));
+      if (baseStat.range && !baseStat.strikes) parts.push('射程 ' + Math.round(baseStat.range * areaMult));
+      if (baseStat.pierce !== undefined) parts.push('穿透 ' + baseStat.pierce);
+      if (baseStat.life) parts.push('持續 ' + baseStat.life + '秒');
+      if (baseStat.slow) parts.push('減速 ' + baseStat.slow + '秒');
+      if (baseStat.healOnHit) parts.push('擊中回血 +' + baseStat.healOnHit);
+      return parts.join('｜');
+    }
+
+    function formatPassiveTotalDesc(def, level) {
+      if (!def) return '';
+      const lv = Math.max(1, level || 1);
+      if (def.stat === 'area') return '攻擊範圍 +' + Math.round(def.perLevel * lv * 100) + '%';
+      if (def.stat === 'cooldown') return '招式冷卻 ' + Math.round(def.perLevel * lv * 100) + '%';
+      if (def.stat === 'speed') return '移動速度 +' + Math.round(def.perLevel * lv * 100) + '%';
+      if (def.stat === 'might') return '全傷害 +' + Math.round(def.perLevel * lv * 100) + '%';
+      if (def.stat === 'armor') return '受傷減免 +' + (def.perLevel * lv) + '・最大 HP +' + ((def.bonusHp || 0) * lv);
+      if (def.stat === 'magnet') return '拾取範圍 +' + Math.round(def.perLevel * lv * 100) + '%';
+      if (def.stat === 'luck') return '暴擊 +' + Math.round((def.bonusCrit || 0) * lv * 100) + '%・幸運 +' + Math.round(def.perLevel * lv * 100) + '%';
+      if (def.stat === 'regen') return '每秒回血 +' + (Math.round(def.perLevel * lv * 10) / 10) + '・最大 HP +' + ((def.bonusHp || 0) * lv);
+      return def.desc;
+    }
+
     function openPause() {
       const st = engine.getState();
       if (!st || st.ended) return;
       engine.pause();
       const D = MCS.Data;
       const ins = D.INSECT_MAP[st.insectId];
+      const base = ins.baseStats;
+      const modeName = st.mode ? st.mode.name : '夏夜音樂會';
+      const gearCount = st.gearBonuses ? st.gearBonuses.equippedCount || 0 : 0;
+
       $('pause-summary').innerHTML =
-        '<div>夥伴：<b>' + escapeHtml(ins.name + '・' + ins.species) + '</b></div>' +
-        '<div>等級：<b>Lv.' + st.level + '</b>｜存活：<b>' + formatTime(st.elapsed) + '</b>｜本輪金音幣：<b>+' + st.coins + ' ♪</b></div>' +
-        '<div>傷害倍率：<b>' + Math.round(st.stats.might * 100) + '%</b>｜範圍：<b>' + Math.round(st.stats.area * 100) + '%</b>｜冷卻：<b>' + Math.round(st.stats.cooldown * 100) + '%</b></div>';
+        '<div>夥伴：<b>' + escapeHtml(ins.name + '・' + ins.species) + '</b>（' + escapeHtml(modeName) + (gearCount > 0 ? '｜專屬裝備 ' + gearCount + '/7 件' : '') + '）</div>' +
+        '<div>等級：<b>Lv.' + st.level + '</b>｜存活：<b>' + formatTime(st.elapsed) + '</b>｜擊敗：<b>' + st.kills.toLocaleString() + '</b>｜本輪金音幣：<b>+' + st.coins.toLocaleString() + ' ♪</b>' +
+        (st.finalBossDamage > 0 ? '｜對最終 BOSS 傷害：<b>' + Math.round(st.finalBossDamage).toLocaleString() + '</b>' : '') +
+        '</div>' +
+        '<div class="muted" style="font-size:0.8rem;margin-top:2px">天賦：' + escapeHtml(ins.traitText) + '</div>';
+
+      const statsEl = $('pause-stats');
+      if (statsEl) {
+        const statRows = [
+          ['❤️ 生命值', Math.round(st.player.hp) + ' / ' + st.player.maxHp],
+          ['⚔️ 傷害倍率', Math.round(st.stats.might * 100) + '%'],
+          ['💥 暴擊率', (Math.round(st.stats.crit * 1000) / 10) + '%'],
+          ['⏱️ 冷卻倍率', Math.round(st.stats.cooldown * 100) + '%'],
+          ['🎯 攻擊範圍', Math.round(st.stats.area * 100) + '%'],
+          ['👟 移動速度', Math.round(st.stats.speed) + '（' + Math.round((st.stats.speed / base.speed) * 100) + '%）'],
+          ['🛡️ 受傷減免', String(Math.round(st.stats.armor * 10) / 10)],
+          ['💚 每秒回血', '+' + (Math.round(st.stats.regen * 10) / 10) + '/秒'],
+          ['🧲 拾取範圍', Math.round(st.stats.magnet) + '（' + Math.round((st.stats.magnet / base.magnet) * 100) + '%）'],
+          ['📚 經驗倍率', Math.round(st.stats.xpMult * 100) + '%'],
+          ['🍀 幸運倍率', Math.round(st.stats.luck * 100) + '%'],
+          ['🎲 剩餘重骰', st.rerollsLeft + ' 次'],
+        ];
+        statsEl.innerHTML = statRows
+          .map(([label, val]) => '<div class="pause-stat-pill"><small>' + label + '</small><b>' + escapeHtml(val) + '</b></div>')
+          .join('');
+      }
+
+      const weaponsEl = $('pause-weapons');
+      if (weaponsEl) {
+        const passiveIds = new Set((st.passives || []).map((p) => p.id));
+        weaponsEl.innerHTML = (st.weapons || []).map((w) => {
+          const def = D.WEAPON_MAP[w.id];
+          if (!def) return '';
+          const pas = D.PASSIVE_MAP[def.pairPassive];
+          const hasPair = pas && passiveIds.has(pas.id);
+          const dmgDealt = Math.round((st.weaponDamage && st.weaponDamage[w.id]) || 0);
+          const title = w.evolved ? ('🌟 ' + def.evolution.name) : (def.emoji + ' ' + def.name);
+          const lvLabel = w.evolved ? '大合奏進化 MAX' : ('Lv.' + w.level + ' / ' + def.maxLevel);
+          const desc = w.evolved ? def.evolution.desc : def.desc;
+          const metrics = formatWeaponDetailMetrics(w, def, st);
+          const pairNote = w.evolved
+            ? '★ 已完成金色大合奏進化'
+            : ('進化配對：' + (pas ? pas.emoji + ' ' + pas.name : '無') + (hasPair ? '（已持有）' : '（未取得）'));
+          return (
+            '<div class="pause-weapon-card' + (w.evolved ? ' is-evo' : '') + '">' +
+            '<div class="pause-weapon-head"><b>' + escapeHtml(title) + '</b><span>' + escapeHtml(lvLabel) + '</span></div>' +
+            '<p class="pause-weapon-desc">' + escapeHtml(desc) + '</p>' +
+            '<div class="pause-weapon-metrics">' + escapeHtml(metrics) + '</div>' +
+            '<div class="pause-weapon-foot"><span>' + escapeHtml(pairNote) + '</span><span>累計傷害：' + dmgDealt.toLocaleString() + '</span></div>' +
+            '</div>'
+          );
+        }).join('') || '<p class="muted">目前尚未取得招式</p>';
+      }
+
+      const passivesEl = $('pause-passives');
+      if (passivesEl) {
+        passivesEl.innerHTML = (st.passives || []).map((p) => {
+          const def = D.PASSIVE_MAP[p.id];
+          if (!def) return '';
+          const pairW = D.WEAPON_MAP[def.pairWeapon];
+          return (
+            '<div class="pause-passive-card">' +
+            '<b>' + def.emoji + ' ' + escapeHtml(def.name) + ' Lv.' + p.level + ' / ' + def.maxLevel + '</b>' +
+            '<div>目前效果：' + escapeHtml(formatPassiveTotalDesc(def, p.level)) + '</div>' +
+            '<small class="muted">可進化招式：' + escapeHtml(pairW ? pairW.name : '') + '</small>' +
+            '</div>'
+          );
+        }).join('') || '<p class="muted" style="grid-column:1/-1;margin:4px 0">目前尚未取得被動道具（升級選卡時可獲得）</p>';
+      }
+
       updateSoundButtons();
       $('scr-pause').classList.remove('hidden');
     }
