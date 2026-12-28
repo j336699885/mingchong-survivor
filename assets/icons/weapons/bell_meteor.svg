@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bellGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fef08a"/><stop offset="50%" stop-color="#f59e0b"/><stop offset="100%" stop-color="#b45309"/></linearGradient>
+  </defs>
+  <!-- Falling starlight trails -->
+  <path d="M18 18 L52 46" stroke="#c084fc" stroke-width="9" stroke-linecap="round" opacity="0.55"/>
+  <path d="M24 22 L48 42" stroke="#fde047" stroke-width="4" stroke-linecap="round"/>
+  <path d="M108 24 L82 48" stroke="#a855f7" stroke-width="7" stroke-linecap="round" opacity="0.5"/>
+  <!-- Golden Temple Bell -->
+  <circle cx="64" cy="96" r="10" fill="#fbbf24" stroke="#173b2e" stroke-width="4"/>
+  <path d="M34 86 C34 46 46 30 64 30 C82 30 94 46 94 86 L102 94 L26 94 Z" fill="url(#bellGold)" stroke="#173b2e" stroke-width="4.8" stroke-linejoin="round"/>
+  <circle cx="64" cy="24" r="7" fill="#f59e0b" stroke="#173b2e" stroke-width="4"/>
+  <path d="M44 76 Q64 82 84 76" fill="none" stroke="#92400e" stroke-width="4" stroke-linecap="round"/>
+  <path d="M48 46 Q52 38 60 36" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" opacity="0.8"/>
+  <!-- Orbiting Stars -->
+  <path d="M24 58 L27 65 L34 68 L27 71 L24 78 L21 71 L14 68 L21 65 Z" fill="#fef08a" stroke="#173b2e" stroke-width="2.5"/>
+  <path d="M104 60 L106 66 L112 68 L106 70 L104 76 L102 70 L96 68 L102 66 Z" fill="#e879f9" stroke="#173b2e" stroke-width="2.5"/>
+</svg>

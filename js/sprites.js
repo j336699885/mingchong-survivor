@@ -5,6 +5,55 @@
   const MCS = (root.MCS = root.MCS || {});
   const INK = '#173b2e';
 
+  const NANO_WEAPON_IDS = new Set([
+    'bamboo_cicada',
+    'chili_flame',
+    'earth_drum',
+    'firefly_orbit',
+    'iron_fist',
+    'jaw_slash',
+    'kunai_fan',
+    'purple_lightning',
+  ]);
+  const EQUIP_PNG_SLOTS = new Set([
+    'weapon',
+    'hands',
+    'legs',
+    'head',
+    'chest',
+    'abdomen',
+    'accessory',
+    'emblem',
+  ]);
+  const PROP_ICON_SRCS = {
+    xp_green: 'assets/icons/props/xp_green.png',
+    xp_gold: 'assets/icons/props/xp_gold.png',
+    coin: 'assets/icons/props/coin.png',
+    heal: 'assets/icons/props/heal.png',
+    magnet: 'assets/icons/props/magnet.png',
+    bomb: 'assets/icons/props/bomb.png',
+    chest: 'assets/icons/props/chest.png',
+    lantern: 'assets/icons/props/lantern.png',
+  };
+  const ICON_IMG_CACHE = Object.create(null);
+
+  function getCachedImage(src) {
+    if (!src || typeof Image === 'undefined') return null;
+    let img = ICON_IMG_CACHE[src];
+    if (!img) {
+      img = new Image();
+      img.decoding = 'async';
+      img.src = src;
+      ICON_IMG_CACHE[src] = img;
+    }
+    return img;
+  }
+
+  // 在瀏覽器啟動時預載道具圖片，減少地圖初次繪製延遲
+  if (typeof Image !== 'undefined') {
+    Object.values(PROP_ICON_SRCS).forEach(getCachedImage);
+  }
+
   function roundRectPath(ctx, x, y, w, h, r) {
     const rr = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
@@ -31,10 +80,16 @@
         ctx.beginPath();
         ctx.arc(ex, y, r, 0, Math.PI * 2);
         ctx.fill();
-        // 高光
+        // 複眼晶格光澤
+        ctx.fillStyle = 'rgba(148, 210, 189, 0.28)';
+        ctx.beginPath();
+        ctx.arc(ex + r * 0.12, y + r * 0.12, r * 0.65, 0, Math.PI * 2);
+        ctx.fill();
+        // 主副高光
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(ex - r * 0.32, y - r * 0.32, r * 0.36, 0, Math.PI * 2);
+        ctx.arc(ex - r * 0.34, y - r * 0.34, r * 0.38, 0, Math.PI * 2);
+        ctx.arc(ex + r * 0.28, y + r * 0.28, r * 0.16, 0, Math.PI * 2);
         ctx.fill();
       }
       // 可愛腮紅
@@ -52,6 +107,186 @@
     ctx.beginPath();
     ctx.arc(x, y, r, 0.18 * Math.PI, 0.82 * Math.PI);
     ctx.stroke();
+  }
+
+  // 蟋蟀細節：後跳躍足（粗壯股節＋肌紋、帶棘刺脛節、跗節爪）＋前中步足（含聽器）
+  function drawCricketHindLegs(ctx, legColor, hiColor, t, opts) {
+    const o = opts || {};
+    const spread = o.spread || 1;
+    const kick = Math.sin(t * 7.5) * 0.08;
+    const darkChitin = o.dark || '#2f4b3e';
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    for (const s of [-1, 1]) {
+      ctx.save();
+      ctx.scale(s, 1);
+
+      // 中／前足（微露於身體兩側，帶鼓膜聽器小點）
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(10 * spread, 5);
+      ctx.lineTo(15.5 * spread, 10);
+      ctx.lineTo(13.5 * spread, 15.5);
+      ctx.stroke();
+      ctx.fillStyle = hiColor || '#d8f3dc';
+      ctx.beginPath();
+      ctx.arc(13.5 * spread, 8.2, 1.35, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 後跳躍足（股節向上彎折再伸出帶刺脛節）
+      ctx.save();
+      ctx.translate(9.5 * spread, 6);
+      ctx.rotate(-0.42 + kick * s);
+
+      // 粗壯後腿節 Femur
+      ctx.fillStyle = legColor;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      ctx.ellipse(7, -6.5, 9.2, 4.3, -0.78, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 腿節肌節人字紋（蟋蟀標誌性跳躍肌紋）
+      ctx.strokeStyle = darkChitin;
+      ctx.lineWidth = 1.25;
+      for (let k = 0; k < 3; k++) {
+        const kx = 4.2 + k * 2.4;
+        const ky = -4.2 - k * 2.1;
+        ctx.beginPath();
+        ctx.moveTo(kx - 1.5, ky + 0.6);
+        ctx.lineTo(kx + 0.3, ky - 0.9);
+        ctx.lineTo(kx + 1.4, ky + 0.7);
+        ctx.stroke();
+      }
+
+      // 脛節 Tibia 與 3 根鋸齒棘刺（Tibial Spurs）
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(12.2, -11.8);
+      ctx.lineTo(16.2, 4.2);
+      ctx.lineTo(19.2, 6.2);
+      ctx.stroke();
+
+      ctx.strokeStyle = legColor;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(12.2, -11.8);
+      ctx.lineTo(16.2, 4.2);
+      ctx.stroke();
+
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.55;
+      for (let sp = 0; sp < 3; sp++) {
+        const sy = -7.5 + sp * 4.2;
+        const sx = 13.3 + sp * 1.05;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + 3.2, sy - 1.4);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // 蟋蟀細節：腹部末端雙尾毛 Cerci（雌蟲可附帶纖細產卵管）
+  function drawCricketCerci(ctx, color, t, isFemale) {
+    const wag = Math.sin(t * 6.5) * 1.4;
+    ctx.save();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(s * 5.2, 15.5);
+      ctx.quadraticCurveTo(s * 9.5, 20.5, s * 11.8, 24.5 + wag * s * 0.4);
+      ctx.stroke();
+      ctx.strokeStyle = color || '#d4a373';
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.moveTo(s * 5.2, 15.5);
+      ctx.quadraticCurveTo(s * 9.5, 20.5, s * 11.8, 24.5 + wag * s * 0.4);
+      ctx.stroke();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.2;
+    }
+    if (isFemale) {
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(0, 16.5);
+      ctx.lineTo(0, 25);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 蟋蟀細節：前胸背板 Pronotum 護領與鳴音覆翅翅脈
+  function drawPronotumCollar(ctx, fillCol, hiCol, yCenter) {
+    ctx.save();
+    ctx.fillStyle = fillCol;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, yCenter, 13.8, 4.6, 0, Math.PI * 0.08, Math.PI * 0.92, true);
+    ctx.ellipse(0, yCenter + 1.8, 13.2, 4.4, 0, 0, Math.PI, false);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = hiCol || 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, yCenter - 0.5, 9.5, Math.PI * 1.18, Math.PI * 1.82);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawVeinedWing(ctx, fillCol, veinCol, cx, cy, rx, ry, rot) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    ctx.fillStyle = fillCol;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // 覆翅摩擦音檔脈紋（Harp & Mirror Veins）
+    ctx.strokeStyle = veinCol || 'rgba(23, 59, 46, 0.55)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-rx * 0.72, 0);
+    ctx.quadraticCurveTo(0, -ry * 0.42, rx * 0.78, 0);
+    ctx.moveTo(-rx * 0.45, ry * 0.25);
+    ctx.quadraticCurveTo(0, ry * 0.55, rx * 0.55, ry * 0.15);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawMandibles(ctx, y, fillCol) {
+    ctx.save();
+    ctx.fillStyle = fillCol || '#f5d08c';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.3;
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(s * 3.8, y);
+      ctx.quadraticCurveTo(s * 3.4, y + 3.8, s * 1.1, y + 3.2);
+      ctx.quadraticCurveTo(s * 1.8, y + 1.2, s * 2.2, y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   // Q 版繪本風 8 隻鳴蟲主角
@@ -103,9 +338,13 @@
         ctx.beginPath();
         ctx.moveTo(0, 4);
         ctx.lineTo(side * 18, 10);
+        ctx.moveTo(side * 4, 8);
+        ctx.lineTo(side * 16, 13);
         ctx.stroke();
         ctx.restore();
       }
+      // 步足細節
+      drawCricketHindLegs(ctx, bodyColor, accentColor, t, { spread: 0.82 });
       // 胖嘟嘟身體
       ctx.fillStyle = bodyColor;
       ctx.strokeStyle = INK;
@@ -119,6 +358,7 @@
       ctx.beginPath();
       ctx.ellipse(0, 8, 9.5, 8.5, 0, 0, Math.PI * 2);
       ctx.fill();
+      drawPronotumCollar(ctx, bodyColor, 'rgba(255,255,255,0.45)', -0.5);
       // 領巾 / 月光星冠
       if (isGlass) {
         ctx.fillStyle = accentColor;
@@ -173,43 +413,53 @@
       }
     } else if (id === 'cricket' || id === 'kingcricket') {
       const isKing = id === 'kingcricket';
-      // 長長觸角
+      // 雙尾毛＋雙側後跳躍足（蟋蟀經典粗壯跳腿＋脛節棘刺）
+      drawCricketCerci(ctx, bellyColor, t, false);
+      drawCricketHindLegs(ctx, bodyColor, accentColor, t, { spread: 1.05 });
+      // 長長分段觸角
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2;
       for (const side of [-1, 1]) {
         ctx.beginPath();
         ctx.moveTo(side * 5, -13);
-        ctx.quadraticCurveTo(side * 16, -24 + Math.sin(t * 6) * 2, side * 22, -16);
+        ctx.quadraticCurveTo(side * 16, -24 + Math.sin(t * 6) * 2, side * 23, -15);
         ctx.stroke();
       }
-      // 翹翹後腳
-      ctx.fillStyle = bodyColor;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.ellipse(-13, 8, 6.5, 4.5, -0.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      // 小翅膀
-      ctx.fillStyle = isKing ? '#f5b82e' : '#c6925c';
-      ctx.save();
-      ctx.translate(-8, 1);
-      ctx.rotate(-0.4 - wingBeat);
-      ctx.beginPath();
-      ctx.ellipse(-7, 2, 10, 5.2, 0.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+      // 雙側摺疊覆翅 Tegmina（含鳴音脈紋）
+      drawVeinedWing(
+        ctx,
+        isKing ? '#f5b82e' : '#c6925c',
+        isKing ? '#7c2d12' : '#5c3b1e',
+        -11,
+        2.5,
+        10.5,
+        5.2,
+        -0.4 - wingBeat
+      );
+      drawVeinedWing(
+        ctx,
+        isKing ? '#ffd166' : '#d6a56e',
+        isKing ? '#7c2d12' : '#5c3b1e',
+        10,
+        3.5,
+        8.5,
+        4.4,
+        0.38 + wingBeat * 0.7
+      );
       // 身體與頭
       ctx.fillStyle = bodyColor;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.ellipse(0, 3, 14, 14.5, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // 肚皮 / 蟀王金紋
+      // 肚皮 / 蟀王金紋 + 前胸背板
       ctx.fillStyle = bellyColor;
       ctx.beginPath();
       ctx.ellipse(1, 7.5, 8.5, 6.5, 0, 0, Math.PI * 2);
       ctx.fill();
+      drawPronotumCollar(ctx, isKing ? '#92400e' : bodyColor, accentColor, 0.2);
       if (isKing) {
         // 金黃王冠與雙金斑
         ctx.fillStyle = '#ffd447';
@@ -239,9 +489,11 @@
         ctx.arc(-5, -5.5, 1.8, 0, Math.PI * 2);
         ctx.arc(6, -5.5, 1.8, 0, Math.PI * 2);
         ctx.fill();
+        drawMandibles(ctx, -1.2, '#ffd166');
       } else {
         drawEyes(ctx, 0.5, -5.5, 5.8, 3.1, blink);
         drawSmile(ctx, 0.5, -2.5, 3);
+        drawMandibles(ctx, -0.5, bellyColor);
       }
       // 小刮胡棒 / 音符刀
       ctx.strokeStyle = isKing ? '#ffd447' : '#d97706';
@@ -252,24 +504,23 @@
       ctx.stroke();
     } else if (id === 'katydid' || id === 'locust') {
       const isLocust = id === 'locust';
-      // 葉狀大翅
-      ctx.fillStyle = isLocust ? '#94cc52' : '#4fa83c';
-      ctx.save();
-      ctx.translate(-6, 0);
-      ctx.rotate(-0.35 - wingBeat * 0.7);
-      ctx.beginPath();
-      ctx.ellipse(-9, 1, 13, 6.5, -0.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-      // 強壯跳躍後腿
-      ctx.fillStyle = bodyColor;
-      ctx.beginPath();
-      ctx.ellipse(-10, 10, 8, 5, -0.45, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      drawCricketCerci(ctx, bellyColor, t, !isLocust);
+      drawCricketHindLegs(ctx, bodyColor, accentColor, t, { spread: 1.08 });
+      // 葉狀大翅（帶清晰葉脈紋理）
+      drawVeinedWing(
+        ctx,
+        isLocust ? '#94cc52' : '#4fa83c',
+        '#14532d',
+        -11,
+        1,
+        13.5,
+        6.5,
+        -0.42 - wingBeat * 0.7
+      );
       // 圓頭身
       ctx.fillStyle = bodyColor;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.ellipse(0, 2, 13, 15, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -278,6 +529,7 @@
       ctx.beginPath();
       ctx.ellipse(1, 7, 8, 7, 0, 0, Math.PI * 2);
       ctx.fill();
+      drawPronotumCollar(ctx, isLocust ? '#65a30d' : '#3a862c', bellyColor, 0);
       // 觸角 + 小花
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2;
@@ -302,6 +554,7 @@
       }
       drawEyes(ctx, 1, -5, 5.5, 3, blink);
       drawSmile(ctx, 1, -2, 2.8);
+      drawMandibles(ctx, 0.2, bellyColor);
       // 木吉他 / 貝斯
       ctx.save();
       ctx.translate(10, 6);
@@ -315,7 +568,10 @@
       ctx.fillRect(5, -1.6, 12, 3.2);
       ctx.restore();
     } else if (id === 'bellcricket') {
-      // 鈴蟲小樂手：奶油黃＋愛心額頭＋銀鈴木琴
+      // 鈴蟲小樂手：雙尾毛、後跳躍足、透亮音檔覆翅、奶油黃＋愛心額頭＋銀鈴木琴
+      drawCricketCerci(ctx, accentColor, t, true);
+      drawCricketHindLegs(ctx, bodyColor, accentColor, t, { spread: 1.0 });
+      drawVeinedWing(ctx, 'rgba(255, 243, 176, 0.85)', '#b45309', -10, 2, 11, 5.5, -0.35 - wingBeat);
       ctx.strokeStyle = INK;
       ctx.lineWidth = 1.9;
       for (const side of [-1, 1]) {
@@ -334,6 +590,7 @@
       ctx.beginPath();
       ctx.ellipse(0, 6.5, 9.5, 7.5, 0, 0, Math.PI * 2);
       ctx.fill();
+      drawPronotumCollar(ctx, bodyColor, accentColor, 0.8);
       // 額頭粉紅小鈴鐺/愛心記號
       ctx.fillStyle = accentColor;
       ctx.beginPath();
@@ -345,6 +602,7 @@
       ctx.fill();
       drawEyes(ctx, 0, -3.5, 5.8, 3.1, blink);
       drawSmile(ctx, 0, -0.5, 2.6);
+      drawMandibles(ctx, 1.5, '#fef3c7');
       // 迷你彩虹木琴
       const colors = ['#ff758f', '#ffd166', '#80ed99', '#64dfdf'];
       for (let i = 0; i < 4; i++) {
@@ -355,7 +613,9 @@
         ctx.strokeRect(6 + i * 4.5, 5, 3.8, 9 - i * 0.8);
       }
     } else if (id === 'molecricket') {
-      // 土猴・台灣螻蛄：圓滾滾＋花環＋葉子大鼓
+      // 土猴・台灣螻蛄：雙尾毛＋挖掘鋸齒前爪＋花環＋葉子大鼓
+      drawCricketCerci(ctx, '#c59d78', t, false);
+      drawCricketHindLegs(ctx, bodyColor, bellyColor, t, { spread: 0.96 });
       ctx.fillStyle = bodyColor;
       ctx.beginPath();
       ctx.ellipse(0, 2, 16, 15.5, 0, 0, Math.PI * 2);
@@ -365,13 +625,26 @@
       ctx.beginPath();
       ctx.ellipse(0, 7, 10.5, 8.5, 0, 0, Math.PI * 2);
       ctx.fill();
-      // 小鏟子前腳
+      drawPronotumCollar(ctx, '#9c6644', '#ddb892', -0.5);
+      // 鋸齒開土小鏟子前腳（螻蛄特徵）
       ctx.fillStyle = '#c59d78';
-      ctx.beginPath();
-      ctx.ellipse(-15, 5, 5.5, 3.8, -0.4, 0, Math.PI * 2);
-      ctx.ellipse(15, 5, 5.5, 3.8, 0.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(s * 15, 5, 5.5, 3.8, s * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // 三齒挖掘爪尖
+        ctx.beginPath();
+        ctx.moveTo(s * 18, 3);
+        ctx.lineTo(s * 21.5, 4);
+        ctx.moveTo(s * 18.5, 5.5);
+        ctx.lineTo(s * 22, 6.8);
+        ctx.moveTo(s * 17, 7.5);
+        ctx.lineTo(s * 20, 9.2);
+        ctx.stroke();
+      }
       // 頭頂小花環
       const fCols = ['#ffe066', '#fffef8', '#ff9ebb', '#ffe066'];
       for (let i = 0; i < 4; i++) {
@@ -409,20 +682,25 @@
     ctx.restore();
   }
 
-  // 20 位江湖蟀王 Q 版造型繪製（對應範例圖頭飾、武器、配色、道具）
+  // 20 位江湖蟀王 Q 版造型繪製（具雙跳躍後足、脛節棘刺、前胸背板、翅脈覆翅與雙尾毛）
   function drawChampionInsect(ctx, id, ins, t, blink, wingBeat, hitFlash) {
     const bodyColor = hitFlash ? '#ffffff' : ins.color;
     const bellyColor = hitFlash ? '#ffffff' : ins.belly;
     const accentColor = hitFlash ? '#ffe8a3' : ins.accent;
+    const isFemale = id === 'pink_tail' || id === 'redbean_girl';
 
-    // 觸角（大多數角色皆有）
+    // 腹部末端雙尾毛 + 蟋蟀跳躍後腿與聽器步足
+    drawCricketCerci(ctx, bellyColor, t, isFemale);
+    drawCricketHindLegs(ctx, bodyColor, accentColor, t, { spread: 1.06 });
+
+    // 分段長觸角（大多數角色皆有）
     if (id !== 'bamboo_ronin' && id !== 'oolong_brother') {
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2;
       for (const s of [-1, 1]) {
         ctx.beginPath();
         ctx.moveTo(s * 5, -13);
-        ctx.quadraticCurveTo(s * 14, -23 + Math.sin(t * 6) * 2, s * 19, -15);
+        ctx.quadraticCurveTo(s * 14, -23 + Math.sin(t * 6) * 2, s * 20, -15);
         ctx.stroke();
       }
     }
@@ -441,14 +719,16 @@
       ctx.fill();
       ctx.stroke();
     } else if (id === 'pink_tail') {
-      // 蓬鬆粉紅尾巴
+      // 蓬鬆粉紅尾巴＋小音翅
+      drawVeinedWing(ctx, 'rgba(255, 224, 240, 0.85)', '#be185d', -10, 0, 9.5, 4.6, -0.35 - wingBeat);
       ctx.fillStyle = '#ff99c8';
       ctx.beginPath();
       ctx.ellipse(-16, 7, 10, 7, -0.45, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     } else if (id === 'bagua_tiger') {
-      // 紅底「虎」字戰旗
+      // 紅底「虎」字戰旗＋覆翅
+      drawVeinedWing(ctx, 'rgba(254, 215, 170, 0.82)', '#9a3412', 11, 2, 9.5, 4.8, 0.35 + wingBeat);
       ctx.strokeStyle = '#6b4226';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
@@ -465,21 +745,30 @@
       ctx.textAlign = 'center';
       ctx.fillText('虎', -8, -11.5);
     } else {
-      // 小翅膀
-      ctx.save();
-      ctx.translate(-8, 1);
-      ctx.rotate(-0.4 - wingBeat);
-      ctx.fillStyle = id === 'amber_armor' ? 'rgba(255, 240, 160, 0.85)' : 'rgba(225, 240, 230, 0.72)';
-      ctx.beginPath();
-      ctx.ellipse(-7, 2, 10, 5.2, 0.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.restore();
+      // 雙側帶翅脈覆翅（Tegmina）
+      drawVeinedWing(
+        ctx,
+        id === 'amber_armor' ? 'rgba(255, 240, 160, 0.88)' : 'rgba(225, 240, 230, 0.78)',
+        INK,
+        -11,
+        2.5,
+        10.5,
+        5.2,
+        -0.4 - wingBeat
+      );
+      drawVeinedWing(
+        ctx,
+        id === 'amber_armor' ? 'rgba(255, 248, 196, 0.85)' : 'rgba(235, 248, 240, 0.75)',
+        INK,
+        11,
+        3.2,
+        8.8,
+        4.4,
+        0.38 + wingBeat * 0.7
+      );
     }
 
-    // 圓潤主身體與肚皮
+    // 圓潤主身體、前胸背板領片與肚皮
     ctx.fillStyle = bodyColor;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.3;
@@ -492,6 +781,7 @@
     ctx.beginPath();
     ctx.ellipse(0, 8, 9.2, 7.2, 0, 0, Math.PI * 2);
     ctx.fill();
+    drawPronotumCollar(ctx, bodyColor, bellyColor, 0.5);
 
     // 頭部／服裝專屬特色
     if (id === 'black_kong') {
@@ -786,6 +1076,7 @@
       if (id !== 'violet_fang') {
         drawSmile(ctx, 0, -2, 2.8);
       }
+      drawMandibles(ctx, 0.2, bellyColor);
     }
   }
 
@@ -1363,11 +1654,63 @@
     ctx.globalAlpha = 1;
   }
 
-  // 繪製寶石 / 道具 / 紅木補給燈籠 / 樂譜寶箱
+  // 繪製寶石 / 道具 / 紅木補給燈籠 / 樂譜寶箱（優先使用精細繪圖 PNG，並保留向量繪圖作為備援）
   function drawProp(ctx, prop, x, y, t) {
     const bob = Math.sin(t * 5 + (prop.phase || 0)) * 2.5;
     ctx.save();
     ctx.translate(x, y + bob);
+
+    let iconKey = null;
+    let iconSize = 28;
+    let auraColor = null;
+    let pulseScale = 1;
+    if (prop.kind === 'xp') {
+      iconKey = prop.tier === 3 ? 'xp_gold' : 'xp_green';
+      iconSize = prop.tier === 3 ? 34 : prop.tier === 2 ? 27 : 22;
+      auraColor = prop.tier === 3 ? 'rgba(255, 209, 102, 0.28)' : 'rgba(114, 239, 221, 0.18)';
+    } else if (prop.kind === 'coin') {
+      iconKey = 'coin';
+      iconSize = 28;
+      auraColor = 'rgba(255, 203, 59, 0.25)';
+    } else if (prop.kind === 'heal') {
+      iconKey = 'heal';
+      iconSize = 34;
+      auraColor = 'rgba(255, 107, 129, 0.25)';
+    } else if (prop.kind === 'magnet') {
+      iconKey = 'magnet';
+      iconSize = 36;
+      auraColor = 'rgba(78, 168, 222, 0.26)';
+    } else if (prop.kind === 'bomb') {
+      iconKey = 'bomb';
+      iconSize = 38;
+      auraColor = 'rgba(168, 85, 247, 0.28)';
+      pulseScale = 1 + Math.sin(t * 9) * 0.06;
+    } else if (prop.kind === 'chest') {
+      iconKey = 'chest';
+      iconSize = 48;
+      auraColor = 'rgba(255, 215, 102, 0.34)';
+      pulseScale = 1 + Math.sin(t * 7) * 0.08;
+    } else if (prop.kind === 'lantern') {
+      iconKey = 'lantern';
+      iconSize = 44;
+      auraColor = 'rgba(239, 68, 68, 0.25)';
+      pulseScale = 1 + Math.sin(t * 4 + (prop.phase || 0)) * 0.05;
+    }
+
+    const spriteImg = iconKey ? getCachedImage(PROP_ICON_SRCS[iconKey]) : null;
+    if (spriteImg && spriteImg.complete && spriteImg.naturalWidth > 0) {
+      if (pulseScale !== 1) ctx.scale(pulseScale, pulseScale);
+      if (auraColor) {
+        ctx.fillStyle = auraColor;
+        ctx.beginPath();
+        ctx.arc(0, 0, iconSize * 0.56, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const half = iconSize / 2;
+      ctx.drawImage(spriteImg, -half, -half, iconSize, iconSize);
+      ctx.restore();
+      return;
+    }
 
     if (prop.kind === 'xp') {
       const color = prop.tier === 3 ? '#ffd166' : prop.tier === 2 ? '#80ed99' : '#72efdd';
@@ -1670,11 +2013,87 @@
     return `<svg class="equip-svg" viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true">${bgCircle}${art}${sparkle}</svg>`;
   }
 
+  function getWeaponIconUrl(weaponId, evolved) {
+    if (!weaponId) return '';
+    if (evolved) return 'assets/icons/evos/evo_' + weaponId + '.svg';
+    const ext = NANO_WEAPON_IDS.has(weaponId) ? '.png' : '.svg';
+    return 'assets/icons/weapons/' + weaponId + ext;
+  }
+
+  function getPassiveIconUrl(passiveId) {
+    if (!passiveId) return '';
+    return 'assets/icons/passives/' + passiveId + '.svg';
+  }
+
+  function getEquipIconUrl(slotId) {
+    if (!slotId || !EQUIP_PNG_SLOTS.has(slotId)) return '';
+    return 'assets/icons/equip/' + slotId + '.png';
+  }
+
+  function getPropIconUrl(kind) {
+    return PROP_ICON_SRCS[kind] || '';
+  }
+
+  function renderIconImgTag(src, alt, size, extraClass) {
+    const px = Math.max(14, Math.round(Number(size) || 32));
+    const cls = extraClass ? ' ' + extraClass : '';
+    return (
+      `<img class="mcs-icon-img${cls}" src="${src}" alt="${alt || ''}" width="${px}" height="${px}" loading="lazy" decoding="async">`
+    );
+  }
+
+  function getWeaponIconHtml(weaponId, evolved, opts) {
+    const o = opts || {};
+    const size = Math.max(16, Math.round(Number(o.size) || 36));
+    const url = getWeaponIconUrl(weaponId, Boolean(evolved));
+    if (!url) return o.fallback || '🎵';
+    return renderIconImgTag(url, o.alt || weaponId, size, (evolved ? 'is-evo-icon ' : '') + (o.className || ''));
+  }
+
+  function getPassiveIconHtml(passiveId, opts) {
+    const o = opts || {};
+    const size = Math.max(16, Math.round(Number(o.size) || 32));
+    const url = getPassiveIconUrl(passiveId);
+    if (!url) return o.fallback || '✨';
+    return renderIconImgTag(url, o.alt || passiveId, size, o.className || '');
+  }
+
+  function getEquipIconHtml(slotId, rarity, opts) {
+    const o = opts || {};
+    const size = Math.max(18, Math.round(Number(o.size) || 44));
+    const rar = EQUIP_PALETTES[rarity] ? rarity : 'N';
+    const url = getEquipIconUrl(slotId);
+    if (!url) return getEquipmentSvg(slotId, rarity, opts);
+    const imgPx = Math.max(14, Math.round(size * 0.8));
+    const cls = 'equip-icon-medallion rarity-bg-' + rar + (rar === 'EMPTY' ? ' is-empty' : '') + (o.className ? ' ' + o.className : '');
+    return (
+      `<span class="${cls}" style="width:${size}px;height:${size}px" aria-hidden="true">` +
+      `<img class="mcs-icon-img equip-png-img" src="${url}" alt="" width="${imgPx}" height="${imgPx}" loading="lazy" decoding="async">` +
+      `</span>`
+    );
+  }
+
+  function getPropIconHtml(kind, opts) {
+    const o = opts || {};
+    const size = Math.max(14, Math.round(Number(o.size) || 28));
+    const url = getPropIconUrl(kind);
+    if (!url) return o.fallback || '';
+    return renderIconImgTag(url, o.alt || kind, size, o.className || '');
+  }
+
   MCS.Sprites = {
     drawInsect,
     drawEnemy,
     drawBackground,
     drawProp,
     getEquipmentSvg,
+    getWeaponIconUrl,
+    getPassiveIconUrl,
+    getEquipIconUrl,
+    getPropIconUrl,
+    getWeaponIconHtml,
+    getPassiveIconHtml,
+    getEquipIconHtml,
+    getPropIconHtml,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -145,11 +145,12 @@ function resolveStaticPath(pathname) {
   if (clean === '/' || clean === '') clean = '/index.html';
   if (clean.includes('\0') || clean.includes('..') || clean.includes('\\')) return null;
 
-  // 嚴格白名單：只允許根目錄 index.html 與 css/、js/ 靜態資源
+  // 嚴格白名單：只允許根目錄 index.html 與 css/、js/、assets/ 靜態資源
   const isAllowed =
     clean === '/index.html' ||
     clean.startsWith('/css/') ||
-    clean.startsWith('/js/');
+    clean.startsWith('/js/') ||
+    clean.startsWith('/assets/');
   if (!isAllowed) return null;
 
   const fullPath = path.resolve(APP_ROOT, '.' + clean);

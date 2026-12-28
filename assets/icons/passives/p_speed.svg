@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bootGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4ade80"/><stop offset="100%" stop-color="#16a34a"/></linearGradient>
+  </defs>
+  <!-- Speed Wings & Boots -->
+  <path d="M16 42 L38 42 M12 58 L32 58 M20 74 L36 74" stroke="#7dd3fc" stroke-width="5.5" stroke-linecap="round"/>
+  <!-- Cute Wing -->
+  <path d="M36 48 C18 22 44 12 66 28 C58 34 62 44 50 52 Z" fill="#fef08a" stroke="#173b2e" stroke-width="4" stroke-linejoin="round"/>
+  <!-- Emerald-Gold Boot -->
+  <path d="M46 34 L76 34 L76 74 L104 82 C110 84 112 98 100 100 L42 100 Z" fill="url(#bootGrad)" stroke="#173b2e" stroke-width="4.8" stroke-linejoin="round"/>
+  <rect x="42" y="28" width="38" height="14" rx="5" fill="#fbbf24" stroke="#173b2e" stroke-width="4.2"/>
+  <path d="M38 96 L108 96 L106 108 L38 108 Z" fill="#14532d" stroke="#173b2e" stroke-width="4.2" stroke-linejoin="round"/>
+</svg>

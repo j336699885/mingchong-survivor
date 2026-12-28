@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="leafGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#a3e635"/><stop offset="55%" stop-color="#22c55e"/><stop offset="100%" stop-color="#15803d"/></linearGradient>
+  </defs>
+  <!-- Wind swoosh trails -->
+  <path d="M22 36 A46 46 0 0 1 94 24" fill="none" stroke="#6ee7b7" stroke-width="7" stroke-linecap="round" opacity="0.7"/>
+  <path d="M104 90 A46 46 0 0 1 32 102" fill="none" stroke="#34d399" stroke-width="7" stroke-linecap="round" opacity="0.7"/>
+  <!-- Curved twin leaf boomerang blade -->
+  <path d="M26 94 C20 56 44 26 98 24 C86 58 64 76 34 86 C56 88 86 96 102 104 C66 108 38 104 26 94 Z" fill="url(#leafGrad)" stroke="#173b2e" stroke-width="4.8" stroke-linejoin="round"/>
+  <path d="M36 86 C48 56 68 38 92 29" fill="none" stroke="#bef264" stroke-width="4" stroke-linecap="round"/>
+  <path d="M50 64 L66 56 M62 50 L76 44 M46 76 L62 72" stroke="#15803d" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="48" cy="46" r="4" fill="#ffffff" opacity="0.7"/>
+</svg>

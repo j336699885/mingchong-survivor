@@ -1027,6 +1027,7 @@
         }
         rewards.push({
           type: 'evolve',
+          id: w.id,
           emoji: '🌟',
           title: '★ ' + def.evolution.name,
           desc: '金色大合奏進化完成！',
@@ -1051,6 +1052,7 @@
             const def = D.WEAPON_MAP[pick.obj.id];
             rewards.push({
               type: 'weapon_up',
+              id: pick.obj.id,
               emoji: def.emoji,
               title: def.name + ' → Lv.' + pick.obj.level,
               desc: def.levelNotes[pick.obj.level - 1] || '',
@@ -1061,6 +1063,7 @@
             const def = D.PASSIVE_MAP[pick.obj.id];
             rewards.push({
               type: 'passive_up',
+              id: pick.obj.id,
               emoji: def.emoji,
               title: def.name + ' → Lv.' + pick.obj.level,
               desc: def.desc,
@@ -1072,7 +1075,7 @@
 
       if (rewards.length === 0) {
         bonusCoins += 60;
-        rewards.push({ type: 'coins', emoji: '♪', title: '金音幣大豐收', desc: '全部技能已滿級，改發豐富金音幣！', color: '#ffd166' });
+        rewards.push({ type: 'coins', id: 'coin', emoji: '♪', title: '金音幣大豐收', desc: '全部技能已滿級，改發豐富金音幣！', color: '#ffd166' });
       }
       state.coins += bonusCoins;
       computeStats(state);

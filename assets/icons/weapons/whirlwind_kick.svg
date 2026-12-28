@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Tornado Funnel -->
+  <ellipse cx="64" cy="36" rx="44" ry="15" fill="#bae6fd" stroke="#173b2e" stroke-width="4.5"/>
+  <ellipse cx="64" cy="56" rx="34" ry="12" fill="#7dd3fc" stroke="#173b2e" stroke-width="4.5"/>
+  <ellipse cx="64" cy="76" rx="23" ry="9" fill="#38bdf8" stroke="#173b2e" stroke-width="4.5"/>
+  <path d="M52 92 Q64 114 78 92" fill="#0284c7" stroke="#173b2e" stroke-width="4.5" stroke-linejoin="round"/>
+  <!-- Dynamic kick swoosh arc -->
+  <path d="M20 68 C16 32 58 14 106 34 C82 28 48 38 42 66 Z" fill="#fef08a" stroke="#173b2e" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M18 82 Q36 96 58 92" fill="none" stroke="#e0f2fe" stroke-width="5" stroke-linecap="round"/>
+  <path d="M98 68 Q110 78 100 94" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+</svg>

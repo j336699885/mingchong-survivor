@@ -23,6 +23,33 @@
       .replace(/"/g, '&quot;');
   }
 
+  function renderEquipIcon(slotId, rarity, size) {
+    const SP = MCS.Sprites;
+    if (SP && SP.getEquipIconHtml) return SP.getEquipIconHtml(slotId, rarity, { size: size });
+    if (SP && SP.getEquipmentSvg) return SP.getEquipmentSvg(slotId, rarity, { size: size });
+    return '';
+  }
+
+  function renderChoiceIcon(item, size) {
+    const SP = MCS.Sprites;
+    if (!SP || !item) return item ? item.emoji : '';
+    const s = size || 40;
+    if (item.type === 'evolve' && SP.getWeaponIconHtml && item.id) {
+      return SP.getWeaponIconHtml(item.id, true, { size: s, fallback: item.emoji });
+    }
+    if ((item.type === 'weapon_up' || item.type === 'weapon_new') && SP.getWeaponIconHtml && item.id) {
+      return SP.getWeaponIconHtml(item.id, false, { size: s, fallback: item.emoji });
+    }
+    if ((item.type === 'passive_up' || item.type === 'passive_new') && SP.getPassiveIconHtml && item.id) {
+      return SP.getPassiveIconHtml(item.id, { size: s, fallback: item.emoji });
+    }
+    if ((item.type === 'bonus' || item.type === 'coins') && SP.getPropIconHtml) {
+      const kind = item.id === 'heal' ? 'heal' : 'coin';
+      return SP.getPropIconHtml(kind, { size: s, fallback: item.emoji });
+    }
+    return item.emoji || '';
+  }
+
   function createUI(engine) {
     let previewInsectId = MCS.Storage.get().selectedInsect;
     let bugdexSelectedId = previewInsectId;
@@ -316,10 +343,13 @@
         const w = info.weapons[i];
         if (w) {
           const def = D.WEAPON_MAP[w.id];
+          const wIcon = MCS.Sprites && MCS.Sprites.getWeaponIconHtml
+            ? MCS.Sprites.getWeaponIconHtml(w.id, w.evolved, { size: 28, fallback: w.evolved ? '🌟' : def.emoji })
+            : (w.evolved ? '🌟' : def.emoji);
           wHtml.push(
             '<div class="slot ' + (w.evolved ? 'evolved' : '') + '" title="' +
               escapeHtml(w.evolved ? def.evolution.name : def.name) + '">' +
-              '<span>' + (w.evolved ? '🌟' : def.emoji) + '</span>' +
+              '<span class="slot-icon-wrap">' + wIcon + '</span>' +
               '<b>' + (w.evolved ? 'MAX' : 'L' + w.level) + '</b></div>'
           );
         } else {
@@ -334,9 +364,12 @@
         const p = info.passives[i];
         if (p) {
           const def = D.PASSIVE_MAP[p.id];
+          const pIcon = MCS.Sprites && MCS.Sprites.getPassiveIconHtml
+            ? MCS.Sprites.getPassiveIconHtml(p.id, { size: 24, fallback: def.emoji })
+            : def.emoji;
           pHtml.push(
             '<div class="slot passive" title="' + escapeHtml(def.name) + '">' +
-              '<span>' + def.emoji + '</span><b>L' + p.level + '</b></div>'
+              '<span class="slot-icon-wrap">' + pIcon + '</span><b>L' + p.level + '</b></div>'
           );
         } else {
           pHtml.push('<div class="slot empty"></div>');
@@ -370,7 +403,7 @@
             '" data-idx="' + i + '">' +
             '<span class="choice-key">' + (i + 1) + '</span>' +
             '<span class="choice-badge" style="background:' + c.color + '">' + escapeHtml(c.badge) + '</span>' +
-            '<div class="choice-emoji">' + c.emoji + '</div>' +
+            '<div class="choice-emoji">' + renderChoiceIcon(c, 52) + '</div>' +
             '<h3>' + escapeHtml(c.title) + '</h3>' +
             '<p class="choice-sub">' + escapeHtml(c.subtitle) + '</p>' +
             '<p class="choice-desc">' + escapeHtml(c.desc) + '</p>' +
@@ -400,7 +433,7 @@
         .map(
           (r) =>
             '<div class="chest-item ' + (r.type === 'evolve' ? 'is-evo' : '') + '">' +
-            '<span class="chest-emoji">' + r.emoji + '</span>' +
+            '<span class="chest-emoji">' + renderChoiceIcon(r, 42) + '</span>' +
             '<div><b>' + escapeHtml(r.title) + '</b><p>' + escapeHtml(r.desc || '') + '</p></div></div>'
         )
         .join('');
@@ -447,9 +480,7 @@
           const eq = MCS.Storage.getEquippedItem(insectId, sl.id);
           const spareCount = ownedForChar.filter((x) => x.slot === sl.id).length;
           const isActiveSlot = bugdexGearSlot === sl.id;
-          const icon = MCS.Sprites && MCS.Sprites.getEquipmentSvg
-            ? MCS.Sprites.getEquipmentSvg(sl.id, eq ? eq.rarity : 'EMPTY', { size: 30 })
-            : sl.emoji;
+          const icon = renderEquipIcon(sl.id, eq ? eq.rarity : 'EMPTY', 32) || sl.emoji;
           if (eq) {
             return (
               '<button type="button" class="vault-slot dex-gear-slot filled rarity-border-' + eq.rarity + (isActiveSlot ? ' active-slot' : '') +
@@ -514,9 +545,7 @@
         : '<div class="dex-gear-cand-list">' + candidates.map((item) => {
           const isEq = Boolean(curEq && curEq.uid === item.uid);
           const rarDef = D.EQUIP_RARITY_MAP[item.rarity];
-          const icon = MCS.Sprites && MCS.Sprites.getEquipmentSvg
-            ? MCS.Sprites.getEquipmentSvg(item.slot, item.rarity, { size: 34 })
-            : slotDef.emoji;
+          const icon = renderEquipIcon(item.slot, item.rarity, 36) || slotDef.emoji;
           const statText = D.formatEquipStatsText(D.getEquipStats(item));
           const btnHtml = isEq
             ? '<button type="button" class="btn small secondary" data-dex-unequip="' + item.uid + '">卸下</button>'
@@ -949,9 +978,7 @@
               const rarDef = D.EQUIP_RARITY_MAP[item.rarity];
               const ins = D.INSECT_MAP[item.insectId];
               const statText = D.formatEquipStatsText(D.getEquipStats(item));
-              const equipIcon = MCS.Sprites && MCS.Sprites.getEquipmentSvg
-                ? MCS.Sprites.getEquipmentSvg(item.slot, item.rarity, { size: isMega ? 44 : 58 })
-                : (slotDef ? slotDef.emoji : '⚔️');
+              const equipIcon = renderEquipIcon(item.slot, item.rarity, isMega ? 46 : 60) || (slotDef ? slotDef.emoji : '⚔️');
               return (
                 '<div class="gacha-drop rarity-border-' + item.rarity + '">' +
                 '<span class="dex-rarity rarity-badge rarity-' + item.rarity + '">' + item.rarity + ' ' + escapeHtml(rarDef ? rarDef.name : '') + '</span>' +
@@ -1125,9 +1152,7 @@
           const eq = MCS.Storage.getEquippedItem(vaultCharId, sl.id);
           if (eq) {
             const rarDef = D.EQUIP_RARITY_MAP[eq.rarity];
-            const slotIcon = MCS.Sprites && MCS.Sprites.getEquipmentSvg
-              ? MCS.Sprites.getEquipmentSvg(sl.id, eq.rarity, { size: 38 })
-              : sl.emoji;
+            const slotIcon = renderEquipIcon(sl.id, eq.rarity, 40) || sl.emoji;
             return (
               '<div class="vault-slot filled rarity-border-' + eq.rarity + '">' +
               '<span class="rarity-badge rarity-' + eq.rarity + '" style="font-size:0.62rem;padding:1px 5px">' + eq.rarity + ' +' + eq.level + '</span>' +
@@ -1137,9 +1162,7 @@
               '</div>'
             );
           }
-          const emptyIcon = MCS.Sprites && MCS.Sprites.getEquipmentSvg
-            ? MCS.Sprites.getEquipmentSvg(sl.id, 'EMPTY', { size: 34 })
-            : sl.emoji;
+          const emptyIcon = renderEquipIcon(sl.id, 'EMPTY', 36) || sl.emoji;
           return (
             '<div class="vault-slot">' +
             '<span class="vault-slot-icon" style="opacity:0.75">' + emptyIcon + '</span>' +
@@ -1209,9 +1232,7 @@
         const disBtnHtml = '<button type="button" class="btn small secondary" data-dis-uid="' + item.uid + '"' +
           (equipped ? ' disabled title="請先卸下再分解"' : '') + '>分解 +' + refund.toLocaleString() + '♪</button>';
 
-        const cardIcon = MCS.Sprites && MCS.Sprites.getEquipmentSvg
-          ? MCS.Sprites.getEquipmentSvg(item.slot, item.rarity, { size: 42 })
-          : (slotDef ? slotDef.emoji : '⚔️');
+        const cardIcon = renderEquipIcon(item.slot, item.rarity, 44) || (slotDef ? slotDef.emoji : '⚔️');
         return (
           '<div class="vault-card rarity-border-' + item.rarity + (equipped ? ' is-equipped' : '') + '">' +
           '<div class="vault-card-top">' +
@@ -1369,15 +1390,19 @@
       $('recipes-grid').innerHTML = D.WEAPONS.map((w) => {
         const pas = D.PASSIVE_MAP[w.pairPassive];
         const unlocked = discovered.has(w.id);
+        const SP = MCS.Sprites;
+        const wImg = SP && SP.getWeaponIconHtml ? SP.getWeaponIconHtml(w.id, false, { size: 34, fallback: w.emoji }) : w.emoji;
+        const pImg = pas && SP && SP.getPassiveIconHtml ? SP.getPassiveIconHtml(pas.id, { size: 34, fallback: pas.emoji }) : (pas ? pas.emoji : '✨');
+        const eImg = SP && SP.getWeaponIconHtml ? SP.getWeaponIconHtml(w.id, true, { size: 34, fallback: '🌟' }) : '🌟';
         if (unlocked) {
           return (
             '<div class="recipe-card discovered">' +
             '<div class="recipe-eq">' +
-            '<div class="recipe-node"><span class="recipe-icon">' + w.emoji + '</span><small>' + escapeHtml(w.name) + ' Lv.5</small></div>' +
+            '<div class="recipe-node"><span class="recipe-icon">' + wImg + '</span><small>' + escapeHtml(w.name) + ' Lv.5</small></div>' +
             '<span class="recipe-op">+</span>' +
-            '<div class="recipe-node"><span class="recipe-icon">' + (pas ? pas.emoji : '✨') + '</span><small>' + escapeHtml(pas ? pas.name : '') + '</small></div>' +
+            '<div class="recipe-node"><span class="recipe-icon">' + pImg + '</span><small>' + escapeHtml(pas ? pas.name : '') + '</small></div>' +
             '<span class="recipe-op">=</span>' +
-            '<div class="recipe-node evo"><span class="recipe-icon">🌟</span><small>' + escapeHtml(w.evolution.name) + '</small></div>' +
+            '<div class="recipe-node evo"><span class="recipe-icon">' + eImg + '</span><small>' + escapeHtml(w.evolution.name) + '</small></div>' +
             '</div>' +
             '<p class="recipe-desc">' + escapeHtml(w.evolution.desc) + '</p>' +
             '</div>'
@@ -1386,11 +1411,11 @@
         return (
           '<div class="recipe-card silhouette">' +
           '<div class="recipe-eq">' +
-          '<div class="recipe-node"><span class="recipe-icon sil-icon">' + w.emoji + '</span><small>？？？</small></div>' +
+          '<div class="recipe-node"><span class="recipe-icon sil-icon">' + wImg + '</span><small>？？？</small></div>' +
           '<span class="recipe-op">+</span>' +
-          '<div class="recipe-node"><span class="recipe-icon sil-icon">' + (pas ? pas.emoji : '✨') + '</span><small>？？？</small></div>' +
+          '<div class="recipe-node"><span class="recipe-icon sil-icon">' + pImg + '</span><small>？？？</small></div>' +
           '<span class="recipe-op">=</span>' +
-          '<div class="recipe-node"><span class="recipe-icon sil-icon">🌟</span><small>？？？</small></div>' +
+          '<div class="recipe-node"><span class="recipe-icon sil-icon">' + eImg + '</span><small>？？？</small></div>' +
           '</div>' +
           '<p class="recipe-desc">尚未合成・於實戰觸發此金色大合奏進化後解鎖</p>' +
           '</div>'
@@ -1601,6 +1626,7 @@
 
       const weaponsEl = $('pause-weapons');
       if (weaponsEl) {
+        const SP = MCS.Sprites;
         const passiveIds = new Set((st.passives || []).map((p) => p.id));
         weaponsEl.innerHTML = (st.weapons || []).map((w) => {
           const def = D.WEAPON_MAP[w.id];
@@ -1608,19 +1634,21 @@
           const pas = D.PASSIVE_MAP[def.pairPassive];
           const hasPair = pas && passiveIds.has(pas.id);
           const dmgDealt = Math.round((st.weaponDamage && st.weaponDamage[w.id]) || 0);
-          const title = w.evolved ? ('🌟 ' + def.evolution.name) : (def.emoji + ' ' + def.name);
+          const wIcon = SP && SP.getWeaponIconHtml ? SP.getWeaponIconHtml(w.id, w.evolved, { size: 28, fallback: w.evolved ? '🌟' : def.emoji }) : (w.evolved ? '🌟' : def.emoji);
+          const title = w.evolved ? def.evolution.name : def.name;
           const lvLabel = w.evolved ? '大合奏進化 MAX' : ('Lv.' + w.level + ' / ' + def.maxLevel);
           const desc = w.evolved ? def.evolution.desc : def.desc;
           const metrics = formatWeaponDetailMetrics(w, def, st);
+          const pasIcon = pas && SP && SP.getPassiveIconHtml ? SP.getPassiveIconHtml(pas.id, { size: 18, fallback: pas.emoji }) : (pas ? pas.emoji : '');
           const pairNote = w.evolved
             ? '★ 已完成金色大合奏進化'
-            : ('進化配對：' + (pas ? pas.emoji + ' ' + pas.name : '無') + (hasPair ? '（已持有）' : '（未取得）'));
+            : ('進化配對：' + pasIcon + ' ' + escapeHtml(pas ? pas.name : '無') + (hasPair ? '（已持有）' : '（未取得）'));
           return (
             '<div class="pause-weapon-card' + (w.evolved ? ' is-evo' : '') + '">' +
-            '<div class="pause-weapon-head"><b>' + escapeHtml(title) + '</b><span>' + escapeHtml(lvLabel) + '</span></div>' +
+            '<div class="pause-weapon-head"><b class="pause-icon-row">' + wIcon + ' ' + escapeHtml(title) + '</b><span>' + escapeHtml(lvLabel) + '</span></div>' +
             '<p class="pause-weapon-desc">' + escapeHtml(desc) + '</p>' +
             '<div class="pause-weapon-metrics">' + escapeHtml(metrics) + '</div>' +
-            '<div class="pause-weapon-foot"><span>' + escapeHtml(pairNote) + '</span><span>累計傷害：' + dmgDealt.toLocaleString() + '</span></div>' +
+            '<div class="pause-weapon-foot"><span class="pause-icon-row">' + pairNote + '</span><span>累計傷害：' + dmgDealt.toLocaleString() + '</span></div>' +
             '</div>'
           );
         }).join('') || '<p class="muted">目前尚未取得招式</p>';
@@ -1628,13 +1656,15 @@
 
       const passivesEl = $('pause-passives');
       if (passivesEl) {
+        const SP = MCS.Sprites;
         passivesEl.innerHTML = (st.passives || []).map((p) => {
           const def = D.PASSIVE_MAP[p.id];
           if (!def) return '';
           const pairW = D.WEAPON_MAP[def.pairWeapon];
+          const pIcon = SP && SP.getPassiveIconHtml ? SP.getPassiveIconHtml(p.id, { size: 22, fallback: def.emoji }) : def.emoji;
           return (
             '<div class="pause-passive-card">' +
-            '<b>' + def.emoji + ' ' + escapeHtml(def.name) + ' Lv.' + p.level + ' / ' + def.maxLevel + '</b>' +
+            '<b class="pause-icon-row">' + pIcon + ' ' + escapeHtml(def.name) + ' Lv.' + p.level + ' / ' + def.maxLevel + '</b>' +
             '<div>目前效果：' + escapeHtml(formatPassiveTotalDesc(def, p.level)) + '</div>' +
             '<small class="muted">可進化招式：' + escapeHtml(pairW ? pairW.name : '') + '</small>' +
             '</div>'
@@ -1682,8 +1712,11 @@
       $('res-damage-list').innerHTML = entries
         .map(([wId, dmg]) => {
           const def = D.WEAPON_MAP[wId] || { name: wId, emoji: '🎵', color: '#58a83c' };
+          const wIcon = MCS.Sprites && MCS.Sprites.getWeaponIconHtml
+            ? MCS.Sprites.getWeaponIconHtml(wId, false, { size: 22, fallback: def.emoji })
+            : def.emoji;
           return (
-            '<div class="dmg-row"><span>' + def.emoji + ' ' + escapeHtml(def.name) + '</span>' +
+            '<div class="dmg-row"><span class="pause-icon-row">' + wIcon + ' ' + escapeHtml(def.name) + '</span>' +
             '<div class="dmg-bar"><i style="width:' + Math.max(4, Math.round((dmg / maxDmg) * 100)) + '%;background:' + def.color + '"></i></div>' +
             '<b>' + dmg.toLocaleString() + '</b></div>'
           );

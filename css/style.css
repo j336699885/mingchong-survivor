@@ -2355,6 +2355,98 @@ button {
   transform: translateX(-50%) translateY(0);
 }
 
+/* 客製精細遊戲圖示與裝備稀有度圓徽 */
+.mcs-icon-img {
+  display: inline-block;
+  object-fit: contain;
+  vertical-align: middle;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px rgba(23, 59, 46, 0.2));
+}
+
+.mcs-icon-img.is-evo-icon {
+  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.85));
+}
+
+.slot-icon-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.choice-emoji {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+}
+
+.chest-emoji {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pause-icon-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.equip-icon-medallion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 2px solid #94a3b8;
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.85);
+}
+
+.equip-icon-medallion.rarity-bg-N {
+  background: radial-gradient(circle at 30% 25%, #f8fafc, #cbd5e1);
+  border-color: #64748b;
+}
+
+.equip-icon-medallion.rarity-bg-R {
+  background: radial-gradient(circle at 30% 25%, #f0f9ff, #7dd3fc);
+  border-color: #0284c7;
+}
+
+.equip-icon-medallion.rarity-bg-SR {
+  background: radial-gradient(circle at 30% 25%, #faf5ff, #d8b4fe);
+  border-color: #7e22ce;
+}
+
+.equip-icon-medallion.rarity-bg-SSR {
+  background: radial-gradient(circle at 30% 25%, #fefce8, #fcd34d);
+  border-color: #b45309;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.45), inset 0 1px 2px rgba(255, 255, 255, 0.9);
+}
+
+.equip-icon-medallion.rarity-bg-UR {
+  background: radial-gradient(circle at 30% 25%, #fff1f2, #fda4af 55%, #fde047);
+  border-color: #be123c;
+  box-shadow: 0 0 10px rgba(244, 63, 94, 0.5), inset 0 1px 2px rgba(255, 255, 255, 0.95);
+}
+
+.equip-icon-medallion.rarity-bg-EMPTY {
+  background: #f1f5f9;
+  border-style: dashed;
+  border-color: #94a3b8;
+  opacity: 0.7;
+}
+
+.equip-icon-medallion.rarity-bg-EMPTY .equip-png-img {
+  filter: grayscale(1) opacity(0.55);
+}
+
+.sil-icon img,
+img.sil-icon {
+  filter: brightness(0) opacity(0.65);
+}
+
 /* 手機與直向自適應 */
 @media (max-width: 820px) {
   .menu-layout,
