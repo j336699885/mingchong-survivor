@@ -248,8 +248,13 @@
       if (remoteSave && typeof remoteSave === 'object') {
         const remoteHas = hasProgressFn(remoteSave);
         const remoteTs = Number(remoteSave.updatedAt) || 0;
+        const remoteForceResetAt = Number(remoteSave.forceResetAt) || 0;
         const localTs = Number(local.updatedAt) || 0;
-        if ((!remoteHas && localHas) || (isDirty(targetAccount) && localTs > remoteTs)) {
+        if (remoteForceResetAt > 0 && localTs < remoteForceResetAt) {
+          MCS.Storage.hydrateFromRemote(remoteSave);
+          clearDirty(targetAccount);
+          setSyncState('saved');
+        } else if ((!remoteHas && localHas) || (isDirty(targetAccount) && localTs > remoteTs)) {
           local.updatedAt = Math.max(localTs, Date.now());
           MCS.Storage.save({ skipCloud: true });
           await pushSaveNow(local);

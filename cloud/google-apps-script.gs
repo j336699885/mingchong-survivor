@@ -520,3 +520,72 @@ function setupAdminsAndCleanLeaderboard() {
   Logger.log(JSON.stringify(summary));
   return summary;
 }
+
+/**
+ * 將 70199 與 90909 重置回全新初始狀態（120 金音幣、預設 5 隻鳴蟲、0 紀錄），
+ * 並加註 forceResetAt 讓先前登入過該帳號的瀏覽器也自動重設為初始狀態。
+ * 安全檢查：會先確認 chiu 與 yihang 皆已有存檔後才執行重置。
+ */
+function resetOldAccountsToInitialState() {
+  var saveSheet = ensureSheet(SHEET_SAVES, SAVE_HEADERS);
+  if (findSaveRowIndex(saveSheet, 'chiu') === -1 || findSaveRowIndex(saveSheet, 'yihang') === -1) {
+    var abortRes = { ok: false, error: '請先執行 setupAdminsAndCleanLeaderboard，確認 chiu 與 yihang 已有存檔後再重置 70199 / 90909' };
+    Logger.log(JSON.stringify(abortRes));
+    return abortRes;
+  }
+
+  var nowMs = Date.now();
+  var updatedAt = Utilities.formatDate(new Date(nowMs), TZ, 'yyyy-MM-dd HH:mm:ss');
+  var initialJson = JSON.stringify({
+    version: 1,
+    coins: 120,
+    selectedInsect: 'cicada',
+    selectedMode: 'normal',
+    updatedAt: nowMs,
+    forceResetAt: nowMs,
+  });
+
+  var targets = ['70199', '90909'];
+  var resetResults = [];
+  for (var i = 0; i < targets.length; i++) {
+    var acc = targets[i];
+    var rowIdx = findSaveRowIndex(saveSheet, acc);
+    if (rowIdx === -1) {
+      rowIdx = saveSheet.getLastRow() + 1;
+    }
+    var curLastCol = saveSheet.getLastColumn();
+    if (curLastCol > SAVE_HEADERS.length) {
+      saveSheet.getRange(rowIdx, SAVE_HEADERS.length + 1, 1, curLastCol - SAVE_HEADERS.length).clearContent();
+    }
+    saveSheet.getRange(rowIdx, 1).setNumberFormat('@');
+    saveSheet.getRange(rowIdx, 3).setNumberFormat('@');
+    saveSheet.getRange(rowIdx, 1, 1, SAVE_HEADERS.length).setValues([[
+      acc,
+      formatDisplayName(acc),
+      initialJson,
+      updatedAt,
+    ]]);
+    resetResults.push({ account: acc, status: 'reset_to_initial', updatedAt: updatedAt });
+  }
+
+  var lbSheet = ensureSheet(SHEET_LB, LB_HEADERS);
+  var deletedLeaderboardRows = 0;
+  var lbLastRow = lbSheet.getLastRow();
+  if (lbLastRow > 1) {
+    var lbAccounts = lbSheet.getRange(2, 2, lbLastRow - 1, 1).getValues();
+    for (var r = lbAccounts.length - 1; r >= 0; r--) {
+      if (isHiddenLbAccount(lbAccounts[r][0])) {
+        lbSheet.deleteRow(r + 2);
+        deletedLeaderboardRows++;
+      }
+    }
+  }
+
+  var res = {
+    ok: true,
+    resetAccounts: resetResults,
+    deletedLeaderboardRows: deletedLeaderboardRows,
+  };
+  Logger.log(JSON.stringify(res));
+  return res;
+}

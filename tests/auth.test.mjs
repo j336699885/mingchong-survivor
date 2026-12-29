@@ -218,6 +218,15 @@ async function runTests() {
     for (const hidden of ['70199', '90909', 'chiu', 'yihang']) {
       assert.equal(lbAccounts.has(hidden), false, `排行榜不應顯示 ${hidden}`);
     }
+
+    // 重置 70199 與 90909 回全新初始狀態後，應為 120 金音幣且具 forceResetAt
+    const rst1 = app.db.resetAccountSave('70199', '七年 1 班 99 號');
+    const rst2 = app.db.resetAccountSave('90909', '九年 9 班 9 號');
+    assert.equal(rst1.ok, true);
+    assert.equal(rst2.ok, true);
+    const get70199After = await (await fetch(`${baseUrl}/api/save`, { headers: { Cookie: login70199.cookie } })).json();
+    assert.equal(get70199After.save.coins, 120);
+    assert.ok(get70199After.save.forceResetAt > 0);
     console.log('✅ 管理員帳號 chiu / yihang 登入、資料複製與排行榜排除驗證通過');
   } finally {
     await app.close();

@@ -1797,6 +1797,39 @@ await testAsync('管理員帳號 chiu / yihang 與 70199 / 90909 排行榜排除
   const lbRes = await sb.MCS.Auth.fetchLeaderboard('today', 'all');
   assert.deepEqual(lbRes.topDamage.map((r) => r.account), ['50101'], '排行榜應排除 70199、90909 與管理員帳號');
   assert.deepEqual(lbRes.topTime.map((r) => r.account), ['50101'], '時間排行應排除管理員帳號');
+
+  // 模擬 70199 在雲端已被強制重置為初始狀態，即使本機尚有舊進度也應被重置回 120 金音幣
+  const resetTs = Date.now() + 5000;
+  sb.MCS.Storage.setAccountKey('stu_70199');
+  sb.MCS.Storage.reset();
+  sb.MCS.Storage.get().coins = 9999;
+  sb.MCS.Storage.get().runsPlayed = 20;
+  sb.MCS.Storage.get().updatedAt = resetTs - 2000;
+  sb.MCS.Storage.save({ skipCloud: true });
+
+  sb.fetch = async (url) => {
+    if (String(url).includes('action=load_save')) {
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          account: '70199',
+          save: {
+            version: 1,
+            coins: 120,
+            selectedInsect: 'cicada',
+            selectedMode: 'normal',
+            updatedAt: resetTs,
+            forceResetAt: resetTs,
+          },
+        }),
+      };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  await sb.MCS.Auth.loginWithCredentials('70199', '0000');
+  assert.equal(sb.MCS.Storage.get().coins, 120, '被重置的 70199 登入後應回到初始 120 金音幣');
+  assert.equal(sb.MCS.Storage.get().runsPlayed, 0, '被重置的 70199 登入後場次應歸零');
 });
 
 const failed = results.filter((r) => !r.ok);

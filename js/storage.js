@@ -168,6 +168,9 @@
     merged.bestKills = Math.max(0, Math.floor(Number(merged.bestKills) || 0));
     merged.bestBossDamage = Math.max(0, Math.floor(Number(merged.bestBossDamage) || 0));
     merged.updatedAt = Math.max(0, Math.floor(Number(raw.updatedAt) || 0));
+    if (raw.forceResetAt) {
+      merged.forceResetAt = Math.max(0, Math.floor(Number(raw.forceResetAt) || 0));
+    }
 
     // 確保初始鳴蟲一定解鎖
     const unlockedSet = new Set(def.unlockedInsects);

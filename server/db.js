@@ -209,6 +209,23 @@ export function createDb(dbPath) {
       return { ok: true, fromAccount: fromAcc, toAccount: toAcc, updatedAt: now };
     },
 
+    resetAccountSave(account, displayName) {
+      const acc = String(account || '').trim();
+      if (!acc) return { ok: false, reason: 'invalid_account' };
+      const now = Date.now();
+      const initialSave = {
+        version: 1,
+        coins: 120,
+        selectedInsect: 'cicada',
+        selectedMode: 'normal',
+        updatedAt: now,
+        forceResetAt: now,
+      };
+      stmtUpsertUser.run(acc, String(displayName || acc), now, now);
+      stmtUpsertSave.run(acc, JSON.stringify(initialSave), now);
+      return { ok: true, account: acc, updatedAt: now };
+    },
+
     getLeaderboard(period, dayKey, weekKey, monthKey, grade) {
       const p = period === 'today' ? 'today' : period === 'month' ? 'month' : 'week';
       const g = /^[1-9]$/.test(String(grade || '').trim()) ? String(grade).trim() : 'all';
