@@ -147,11 +147,12 @@ function resolveStaticPath(pathname) {
   if (clean === '/' || clean === '') clean = '/index.html';
   if (clean.includes('\0') || clean.includes('..') || clean.includes('\\')) return null;
 
-  // 嚴格白名單：只允許根目錄 index.html、robots.txt、sitemap.xml 與 css/、js/、assets/ 靜態資源
+  // 嚴格白名單：只允許根目錄 index.html、robots.txt、sitemap.xml、Google 驗證檔與 css/、js/、assets/ 靜態資源
   const isAllowed =
     clean === '/index.html' ||
     clean === '/robots.txt' ||
     clean === '/sitemap.xml' ||
+    /^\/google[a-f0-9]+\.html$/.test(clean) ||
     clean.startsWith('/css/') ||
     clean.startsWith('/js/') ||
     clean.startsWith('/assets/');
