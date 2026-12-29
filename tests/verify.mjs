@@ -1495,6 +1495,101 @@ test('Nano Banana 戰鬥招式特效貼圖與全武器進化渲染無例外', ()
   assert.ok(st.projectiles.length + st.rings.length + st.slashes.length + st.zones.length + st.lightnings.length + st.kicks.length + st.meteors.length + st.tornadoes.length > 0, '應產生多種進化招式特效物件');
 });
 
+test('角色置頂不被招式遮蓋、全 14 武器可擊破燈籠、磁鐵與補血吸取不吸磁鐵', () => {
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/sprites.js', 'js/engine.js']);
+  const D = sb.MCS.Data;
+  const SP = sb.MCS.Sprites;
+
+  // 1. 驗證主角繪製順序晚於地面陣法/聲波/旋風踢/揮砍/投射物
+  const drawSeq = [];
+  const origDrawInsect = SP.drawInsect;
+  SP.drawInsect = (ctx, id, x, y, sc, t, opts) => {
+    drawSeq.push('player');
+    return origDrawInsect(ctx, id, x, y, sc, t, opts);
+  };
+  SP.drawVfxSprite = (ctx, key) => {
+    drawSeq.push('vfx:' + key);
+    return true;
+  };
+  const noop = () => {};
+  const mockCtx = new Proxy(
+    {
+      createRadialGradient: () => ({ addColorStop: noop }),
+      createLinearGradient: () => ({ addColorStop: noop }),
+      measureText: () => ({ width: 20 }),
+    },
+    { get: (t, p) => (p in t ? t[p] : noop), set: () => true }
+  );
+  const mockCanvas = { width: 960, height: 600, style: {}, getContext: () => mockCtx, addEventListener() {} };
+  sb.innerWidth = 960;
+  sb.innerHeight = 600;
+  sb.devicePixelRatio = 1;
+  const eng = sb.MCS.Engine.createEngine({ canvas: mockCanvas });
+  eng.startRun('cicada', 'normal');
+  const st = eng.getState();
+  st.zones.push({ kind: 'fire', weaponId: 'chili_flame', x: 0, y: 0, r: 80, dmg: 10, life: 1, maxLife: 1, tick: 0.5, tickTimer: 0.5, color: '#f00' });
+  st.rings.push({ weaponId: 'earth_drum', x: 0, y: 0, r: 40, maxR: 120, dmg: 10, knock: 0, slow: 0, color: '#fc0', thick: 10, delay: 0, hitIds: new Set() });
+  st.kicks.push({ weaponId: 'whirlwind_kick', r: 90, dmg: 10, knock: 0, life: 1, maxLife: 1, tick: 0.2, tickTimer: 0.2, rot: 0, color: '#0af' });
+  st.slashes.push({ weaponId: 'jaw_slash', x: 0, y: 0, ang: 0, arc: 1.5, range: 90, life: 0.2, maxLife: 0.2, color: '#fff' });
+  st.projectiles.push({ kind: 'note', weaponId: 'note_shot', x: 10, y: 0, vx: 100, vy: 0, ang: 0, r: 10, dmg: 10, pierce: 1, life: 1, color: '#fc0', hitIds: new Set() });
+  drawSeq.length = 0;
+  eng.render();
+  const playerIdx = drawSeq.indexOf('player');
+  assert.ok(playerIdx >= 0, '主角應被繪製');
+  assert.ok(drawSeq.indexOf('vfx:fire_zone') >= 0 && playerIdx > drawSeq.indexOf('vfx:fire_zone'), '主角應繪於地形火海之上');
+  assert.ok(drawSeq.indexOf('vfx:earth_quake') >= 0 && playerIdx > drawSeq.indexOf('vfx:earth_quake'), '主角應繪於震波之上');
+  assert.ok(drawSeq.indexOf('vfx:whirlwind_arc') >= 0 && playerIdx > drawSeq.indexOf('vfx:whirlwind_arc'), '主角應繪於旋風腿氣勁之上');
+  assert.ok(drawSeq.indexOf('vfx:slash_crescent') >= 0 && playerIdx > drawSeq.indexOf('vfx:slash_crescent'), '主角應繪於揮砍月牙之上');
+  assert.ok(drawSeq.indexOf('vfx:note_projectile') >= 0 && playerIdx > drawSeq.indexOf('vfx:note_projectile'), '主角應繪於投射物之上');
+
+  // 2. 驗證先前無法破燈籠的招式（音波圈、地鼓、揮砍、紫電、火海、冰霧、旋風、腿法、螢火）皆可擊破燈籠
+  for (const wId of ['sonic_ring', 'earth_drum', 'jaw_slash', 'purple_lightning', 'chili_flame', 'ice_shave', 'bamboo_cicada', 'whirlwind_kick', 'firefly_orbit']) {
+    eng.startRun('cicada', 'normal');
+    const s2 = eng.getState();
+    s2.weapons = [{ id: wId, level: 5, evolved: true, timer: 0.001 }];
+    const lx = wId === 'firefly_orbit'
+      ? s2.player.x + D.WEAPON_MAP.firefly_orbit.evolution.stats.radius * s2.stats.area
+      : s2.player.x + 28;
+    s2.props = [{ kind: 'lantern', x: lx, y: s2.player.y, hp: 5, phase: 0 }];
+    s2.zones = wId === 'chili_flame' || wId === 'ice_shave'
+      ? [{ kind: wId === 'chili_flame' ? 'fire' : 'frost', weaponId: wId, x: lx, y: s2.player.y, r: 90, dmg: 30, life: 2, maxLife: 2, tick: 0.05, tickTimer: 0.001, color: '#f00' }]
+      : [];
+    s2.tornadoes = wId === 'bamboo_cicada'
+      ? [{ weaponId: wId, x: lx, y: s2.player.y, vx: 0, vy: 0, r: 90, dmg: 30, pull: 0, life: 2, tickTimer: 0.001, color: '#0f0' }]
+      : [];
+    for (let stepIdx = 0; stepIdx < 16; stepIdx++) {
+      eng.step(0.05);
+    }
+    const stillLantern = s2.props.some((pr) => pr.kind === 'lantern');
+    assert.equal(stillLantern, false, `${wId} 應能打爆射程內的紅燈籠`);
+  }
+
+  // 3. 驗證磁鐵、補血可被玩家磁吸範圍吸引；吃到磁鐵道具時會吸引補血/炸彈/經驗/金幣，但不吸引另一顆磁鐵
+  eng.startRun('cicada', 'normal');
+  const s3 = eng.getState();
+  s3.stats.magnet = 80;
+  s3.weapons = [];
+  const nearHeal = { kind: 'heal', x: 50, y: 0, phase: 0 };
+  const nearMag = { kind: 'magnet', x: 0, y: 50, phase: 0 };
+  s3.props = [nearHeal, nearMag];
+  eng.step(0.016);
+  assert.equal(nearHeal.pulled, true, '玩家拾取範圍內應可吸引補血道具');
+  assert.equal(nearMag.pulled, true, '玩家拾取範圍內應可吸引磁鐵道具');
+
+  s3.stats.magnet = 40;
+  const pickMag = { kind: 'magnet', x: 5, y: 0, phase: 0 };
+  const farHeal = { kind: 'heal', x: 600, y: 0, phase: 0 };
+  const farBomb = { kind: 'bomb', x: -600, y: 0, phase: 0 };
+  const farXp = { kind: 'xp', x: 0, y: 600, value: 5, tier: 1, phase: 0 };
+  const farOtherMag = { kind: 'magnet', x: 0, y: -600, phase: 0 };
+  s3.props = [pickMag, farHeal, farBomb, farXp, farOtherMag];
+  eng.step(0.016);
+  assert.equal(farHeal.pulled, true, '吃到磁鐵應吸引遠處補血道具');
+  assert.equal(farBomb.pulled, true, '吃到磁鐵應吸引遠處炸彈道具');
+  assert.equal(farXp.pulled, true, '吃到磁鐵應吸引遠處經驗寶石');
+  assert.ok(!farOtherMag.pulled, '吃到磁鐵時不應吸引地面上的另一顆磁鐵');
+});
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n結果：${results.length - failed.length}/${results.length} 通過`);
 if (failed.length > 0) process.exit(1);

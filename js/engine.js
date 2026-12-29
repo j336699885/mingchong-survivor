@@ -677,6 +677,7 @@
               }
             }
           }
+          checkLanternHit(p.x, p.y, range, st.dmg, { ang, arc: st.arc });
         }
       } else if (w.id === 'iron_fist') {
         const targets = getNearestEnemies(p.x, p.y, 1);
@@ -739,19 +740,38 @@
           addBurstParticles(tx, ty, zoneKind === 'fire' ? '#ff9f1c' : '#a8f9ff', 8);
         }
       } else if (w.id === 'purple_lightning') {
+        const chainRange = st.range * area;
         for (let s = 0; s < st.strikes; s++) {
           const pool = state.enemies.filter((e) => !e.dead);
-          if (pool.length === 0) break;
           pool.sort((a, b) => distSq(p.x, p.y, a.x, a.y) - distSq(p.x, p.y, b.x, b.y));
-          let cur = pool[Math.min(s, pool.length - 1)];
+          let cur = pool.length > 0 ? pool[Math.min(s, pool.length - 1)] : null;
+          if (!cur) {
+            // 若附近沒有敵人，也能直接對範圍內最近的紅燈籠落雷擊破
+            const lanterns = state.props
+              .filter((pr) => pr.kind === 'lantern' && distSq(p.x, p.y, pr.x, pr.y) <= (chainRange * 1.25) * (chainRange * 1.25))
+              .sort((a, b) => distSq(p.x, p.y, a.x, a.y) - distSq(p.x, p.y, b.x, b.y));
+            const ltPr = lanterns[Math.min(s, lanterns.length - 1)];
+            if (!ltPr) break;
+            const points = [{ x: p.x, y: p.y - 16 }, { x: ltPr.x, y: ltPr.y }];
+            checkLanternHit(ltPr.x, ltPr.y, 44, st.dmg);
+            state.lightnings.push({
+              points,
+              evolved: Boolean(w.evolved),
+              life: 0.28,
+              maxLife: 0.28,
+              color: w.evolved ? '#fde047' : def.color,
+            });
+            continue;
+          }
           const hitSet = new Set();
           const points = [{ x: p.x, y: p.y - 16 }];
-          const chainR2 = (st.range * area) * (st.range * area);
+          const chainR2 = chainRange * chainRange;
 
           for (let c = 0; c < st.chains && cur; c++) {
             hitSet.add(cur.uid);
             points.push({ x: cur.x, y: cur.y });
             damageEnemy(cur, st.dmg, w.id, { slow: st.slow || 0, knock: 55 });
+            checkLanternHit(cur.x, cur.y, 46, st.dmg);
             let next = null;
             let bestD2 = chainR2;
             for (const cand of state.enemies) {
@@ -841,6 +861,7 @@
             damageEnemy(e, st.dmg, 'firefly_orbit', { knock: 45, srcX: ox, srcY: oy });
           }
         }
+        checkLanternHit(ox, oy, hitR + 6, st.dmg);
       }
     }
 
@@ -1338,6 +1359,7 @@
             damageEnemy(e, rg.dmg, rg.weaponId, { knock: rg.knock, slow: rg.slow });
           }
         }
+        checkLanternHit(rg.x, rg.y, rg.r, rg.dmg, { hitSet: rg.hitIds, minR: Math.max(0, rg.r - rg.thick - 32) });
         if (rg.r >= rg.maxR) state.rings.splice(i, 1);
       }
 
@@ -1452,6 +1474,7 @@
             if (doDmg) damageEnemy(e, tn.dmg, tn.weaponId, { knock: 0 });
           }
         }
+        if (doDmg) checkLanternHit(tn.x, tn.y, tn.r, tn.dmg);
         if (tn.life <= 0) state.tornadoes.splice(i, 1);
       }
 
@@ -1478,6 +1501,7 @@
               });
             }
           }
+          checkLanternHit(z.x, z.y, z.r, z.dmg);
         }
         if (z.life <= 0) state.zones.splice(i, 1);
       }
@@ -1502,6 +1526,7 @@
               damageEnemy(e, k.dmg, k.weaponId, { knock: k.knock });
             }
           }
+          checkLanternHit(p.x, p.y, k.r, k.dmg);
         }
         if (k.life <= 0) state.kicks.splice(i, 1);
       }
@@ -1688,13 +1713,13 @@
         if (b.life <= 0) state.enemyBullets.splice(i, 1);
       }
 
-      // 更新地上道具／經驗磁吸與拾取
+      // 更新地上道具／經驗磁吸與拾取（玩家拾取範圍可吸引經驗、金幣、補血、炸彈、磁鐵、寶箱；吃到磁鐵道具時只吸引非磁鐵道具）
       const magR2 = state.stats.magnet * state.stats.magnet;
       for (let i = state.props.length - 1; i >= 0; i--) {
         const pr = state.props[i];
         if (pr.kind === 'lantern') continue;
         const d2 = distSq(pr.x, pr.y, p.x, p.y);
-        if ((pr.kind === 'xp' || pr.kind === 'coin') && (pr.pulled || d2 <= magR2)) {
+        if (pr.pulled || d2 <= magR2) {
           pr.pulled = true;
           const d = Math.sqrt(d2) || 1;
           pr.x += ((p.x - pr.x) / d) * 440 * dt;
@@ -1713,7 +1738,7 @@
             addFloatingText(p.x, p.y - 28, '+' + heal + ' HP', '#80ed99', 1.15);
           } else if (pr.kind === 'magnet') {
             for (const x of state.props) {
-              if (x.kind === 'xp' || x.kind === 'coin') x.pulled = true;
+              if (x.kind !== 'lantern' && x.kind !== 'magnet') x.pulled = true;
             }
             addFloatingText(p.x, p.y - 30, '共鳴吸引！', '#72efdd', 1.2);
           } else if (pr.kind === 'bomb') {
@@ -1756,25 +1781,37 @@
       }
     }
 
-    function checkLanternHit(x, y, r, dmg) {
+    function checkLanternHit(x, y, r, dmg, opts) {
+      const o = opts || {};
+      const maxR2 = (r + 16) * (r + 16);
+      const minR2 = o.minR > 0 ? o.minR * o.minR : 0;
+      const hasCone = o.ang !== undefined && o.arc !== undefined;
       for (let i = state.props.length - 1; i >= 0; i--) {
         const pr = state.props[i];
         if (pr.kind !== 'lantern') continue;
-        if (distSq(x, y, pr.x, pr.y) <= (r + 14) * (r + 14)) {
-          pr.hp -= dmg;
-          if (pr.hp <= 0) {
-            state.props.splice(i, 1);
-            addBurstParticles(pr.x, pr.y, '#ffd166', 8);
-            const roll = Math.random();
-            if (roll < 0.4) {
-              state.props.push({ kind: 'heal', x: pr.x, y: pr.y, phase: 0 });
-            } else if (roll < 0.65) {
-              state.props.push({ kind: 'coin', x: pr.x, y: pr.y, value: 8, phase: 0 });
-            } else if (roll < 0.85) {
-              state.props.push({ kind: 'magnet', x: pr.x, y: pr.y, phase: 0 });
-            } else {
-              state.props.push({ kind: 'bomb', x: pr.x, y: pr.y, phase: 0 });
-            }
+        if (o.hitSet && o.hitSet.has(pr)) continue;
+        const d2 = distSq(x, y, pr.x, pr.y);
+        if (d2 > maxR2 || (minR2 > 0 && d2 < minR2)) continue;
+        if (hasCone) {
+          let diff = Math.atan2(pr.y - y, pr.x - x) - o.ang;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          if (Math.abs(diff) > o.arc * 0.6) continue;
+        }
+        if (o.hitSet) o.hitSet.add(pr);
+        pr.hp -= dmg;
+        if (pr.hp <= 0) {
+          state.props.splice(i, 1);
+          addBurstParticles(pr.x, pr.y, '#ffd166', 8);
+          const roll = Math.random();
+          if (roll < 0.4) {
+            state.props.push({ kind: 'heal', x: pr.x, y: pr.y, phase: 0 });
+          } else if (roll < 0.65) {
+            state.props.push({ kind: 'coin', x: pr.x, y: pr.y, value: 8, phase: 0 });
+          } else if (roll < 0.85) {
+            state.props.push({ kind: 'magnet', x: pr.x, y: pr.y, phase: 0 });
+          } else {
+            state.props.push({ kind: 'bomb', x: pr.x, y: pr.y, phase: 0 });
           }
         }
       }
@@ -1911,35 +1948,48 @@
         ctx.restore();
       }
 
-      // 地上道具與寶石
-      for (const pr of state.props) {
-        const sx = pr.x + ox;
-        const sy = pr.y + oy;
-        if (sx < -60 || sx > viewW + 60 || sy < -60 || sy > viewH + 60) continue;
-        SP.drawProp(ctx, pr, sx, sy, t);
+      // 預警圈
+      for (const tg of state.telegraphs) {
+        const prog = 1 - tg.timer / tg.maxTimer;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.9)';
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(tg.x + ox, tg.y + oy, tg.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
+        ctx.beginPath();
+        ctx.arc(tg.x + ox, tg.y + oy, tg.r * prog, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
 
-      // 持續地形領域（麻辣火海／紅豆冰霧）
+      const px = state.player.x + ox;
+      const py = state.player.y + oy;
+
+      // 持續地形領域（麻辣火海／紅豆冰霧，繪於腳下層）
       for (const z of state.zones) {
-        const alpha = clamp(z.life / z.maxLife, 0.22, 0.92);
+        const alpha = clamp(z.life / z.maxLife, 0.2, 0.85);
         const pulse = 1 + Math.sin(t * 5.5 + z.x * 0.02) * 0.04;
         const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
           ctx,
           z.kind === 'fire' ? 'fire_zone' : 'frost_zone',
           z.x + ox,
           z.y + oy,
-          z.r * 2.18 * pulse,
-          z.r * 2.18 * pulse,
-          { rot: t * (z.kind === 'fire' ? 1.2 : -0.95), alpha: alpha * 0.86, evolved: z.evolved }
+          z.r * 2.15 * pulse,
+          z.r * 2.15 * pulse,
+          { rot: t * (z.kind === 'fire' ? 1.2 : -0.95), alpha: alpha * 0.65, evolved: z.evolved }
         );
         if (!drawn) {
           ctx.save();
-          ctx.globalAlpha = alpha * 0.55;
+          ctx.globalAlpha = alpha * 0.45;
           ctx.fillStyle = z.kind === 'fire' ? '#ff6b35' : '#72efdd';
           ctx.beginPath();
           ctx.arc(z.x + ox, z.y + oy, z.r, 0, Math.PI * 2);
           ctx.fill();
-          ctx.globalAlpha = alpha * 0.88;
+          ctx.globalAlpha = alpha * 0.78;
           ctx.strokeStyle = z.color;
           ctx.lineWidth = 3;
           ctx.beginPath();
@@ -1949,17 +1999,81 @@
         }
       }
 
+      // 聲波環／地裂大鼓衝擊波（位於腳下，不遮住玩家）
+      for (const rg of state.rings) {
+        if (rg.delay > 0) continue;
+        const alpha = clamp(1 - rg.r / rg.maxR, 0.12, 0.9);
+        const vfxKey = rg.weaponId === 'earth_drum' ? 'earth_quake' : 'sonic_wave';
+        const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
+          ctx,
+          vfxKey,
+          rg.x + ox,
+          rg.y + oy,
+          rg.r * 2.15,
+          rg.r * 2.15,
+          { rot: rg.weaponId === 'earth_drum' ? rg.r * 0.004 : -rg.r * 0.01, alpha: alpha * 0.68, evolved: rg.evolved }
+        );
+        if (!drawn) {
+          ctx.save();
+          ctx.globalAlpha = alpha * 0.8;
+          ctx.strokeStyle = rg.color;
+          ctx.lineWidth = rg.thick;
+          ctx.beginPath();
+          ctx.arc(rg.x + ox, rg.y + oy, rg.r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        } else if (rg.evolved) {
+          ctx.save();
+          ctx.globalAlpha = alpha * 0.5;
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.arc(rg.x + ox, rg.y + oy, rg.r * 0.96, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // 旋風連環腿氣勁（繪於玩家腳底，保留清楚主角輪廓）
+      for (const k of state.kicks) {
+        const alpha = clamp(k.life / k.maxLife, 0.15, 0.88);
+        const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
+          ctx,
+          'whirlwind_arc',
+          px,
+          py,
+          k.r * 2.2,
+          k.r * 2.2,
+          { rot: k.rot, alpha: alpha * 0.62, evolved: k.evolved }
+        );
+        if (!drawn) {
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(k.rot);
+          ctx.globalAlpha = alpha * 0.72;
+          ctx.strokeStyle = k.color;
+          ctx.lineWidth = 8;
+          ctx.lineCap = 'round';
+          for (let a = 0; a < 3; a++) {
+            ctx.beginPath();
+            ctx.arc(0, 0, k.r * 0.9, a * 2.1, a * 2.1 + 1.35);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
       // 竹蟬旋風
       for (const tn of state.tornadoes) {
-        const alpha = clamp(tn.life / 1.2, 0.35, 0.95);
+        const alpha = clamp(tn.life / 1.2, 0.3, 0.9);
         const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
           ctx,
           'cyclone_tornado',
           tn.x + ox,
           tn.y + oy,
-          tn.r * 2.25,
-          tn.r * 2.25,
-          { rot: t * 9.5, alpha, evolved: tn.evolved }
+          tn.r * 2.2,
+          tn.r * 2.2,
+          { rot: t * 9.5, alpha: alpha * 0.74, evolved: tn.evolved }
         );
         if (!drawn) {
           ctx.save();
@@ -1976,76 +2090,12 @@
         }
       }
 
-      // 聲波環／地裂大鼓衝擊波
-      for (const rg of state.rings) {
-        if (rg.delay > 0) continue;
-        const alpha = clamp(1 - rg.r / rg.maxR, 0.12, 0.94);
-        const vfxKey = rg.weaponId === 'earth_drum' ? 'earth_quake' : 'sonic_wave';
-        const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
-          ctx,
-          vfxKey,
-          rg.x + ox,
-          rg.y + oy,
-          rg.r * 2.18,
-          rg.r * 2.18,
-          { rot: rg.weaponId === 'earth_drum' ? rg.r * 0.004 : -rg.r * 0.01, alpha, evolved: rg.evolved }
-        );
-        if (!drawn) {
-          ctx.save();
-          ctx.globalAlpha = alpha;
-          ctx.strokeStyle = rg.color;
-          ctx.lineWidth = rg.thick;
-          ctx.beginPath();
-          ctx.arc(rg.x + ox, rg.y + oy, rg.r, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-        } else if (rg.evolved) {
-          ctx.save();
-          ctx.globalAlpha = alpha * 0.55;
-          ctx.strokeStyle = '#fde047';
-          ctx.lineWidth = 3.5;
-          ctx.beginPath();
-          ctx.arc(rg.x + ox, rg.y + oy, rg.r * 0.96, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-        }
-      }
-
-      // 鈴蟲星光落提示與隕星光柱
-      for (const m of state.meteors) {
-        const prog = 1 - m.timer / m.maxTimer;
-        ctx.save();
-        ctx.strokeStyle = m.evolved ? '#fde047' : m.color;
-        ctx.fillStyle = m.evolved ? 'rgba(253, 224, 71, 0.18)' : 'rgba(255, 198, 255, 0.16)';
-        ctx.lineWidth = 2.5;
-        ctx.setLineDash([7, 5]);
-        ctx.beginPath();
-        ctx.arc(m.x + ox, m.y + oy, m.r * (0.4 + prog * 0.6), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-
-        const starX = m.x + ox + (1 - prog) * 45;
-        const starY = m.y + oy - (1 - prog) * 260;
-        const starSize = 68 + prog * 44;
-        const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
-          ctx,
-          'meteor_star',
-          starX,
-          starY,
-          starSize,
-          starSize,
-          { rot: -0.35 + prog * 0.4, alpha: 0.95, evolved: m.evolved }
-        );
-        if (!drawn) {
-          ctx.save();
-          ctx.fillStyle = m.color;
-          ctx.beginPath();
-          ctx.arc(m.x + ox, starY, 12 + prog * 6, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-        }
+      // 地上道具與寶石（清楚顯示於地面特效之上）
+      for (const pr of state.props) {
+        const sx = pr.x + ox;
+        const sy = pr.y + oy;
+        if (sx < -60 || sx > viewW + 60 || sy < -60 || sy > viewH + 60) continue;
+        SP.drawProp(ctx, pr, sx, sy, t);
       }
 
       // 敵人（統一放大 20%）
@@ -2109,21 +2159,7 @@
         }
       }
 
-      // 玩家主角與頭頂血條
-      const px = state.player.x + ox;
-      const py = state.player.y + oy;
-      SP.drawInsect(ctx, state.insectId, px, py, 1.15, t, {
-        flip: state.player.facing < 0,
-        hitFlash: state.player.hitFlash > 0,
-      });
-      const bw = 46;
-      const hpRatio = clamp(state.player.hp / state.player.maxHp, 0, 1);
-      ctx.fillStyle = 'rgba(23, 59, 46, 0.85)';
-      ctx.fillRect(px - bw / 2, py + 25, bw, 7);
-      ctx.fillStyle = hpRatio > 0.35 ? '#63d471' : '#ff6b6b';
-      ctx.fillRect(px - bw / 2 + 1, py + 26, (bw - 2) * hpRatio, 5);
-
-      // 揮砍月牙（大顎雙月斬／雙月金斬）
+      // 揮砍月牙（位於主角圖層之下）
       for (const sl of state.slashes) {
         const alpha = clamp(sl.life / sl.maxLife, 0, 1);
         const expand = 1 + (1 - alpha) * 0.2;
@@ -2138,7 +2174,7 @@
           cySlash,
           slashW * 0.72,
           slashH,
-          { rot: sl.ang, alpha, evolved: sl.evolved }
+          { rot: sl.ang, alpha: alpha * 0.85, evolved: sl.evolved }
         );
         if (!drawn) {
           ctx.save();
@@ -2155,36 +2191,7 @@
         }
       }
 
-      // 旋風連環腿氣勁
-      for (const k of state.kicks) {
-        const alpha = clamp(k.life / k.maxLife, 0.15, 0.92);
-        const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
-          ctx,
-          'whirlwind_arc',
-          px,
-          py,
-          k.r * 2.25,
-          k.r * 2.25,
-          { rot: k.rot, alpha, evolved: k.evolved }
-        );
-        if (!drawn) {
-          ctx.save();
-          ctx.translate(px, py);
-          ctx.rotate(k.rot);
-          ctx.globalAlpha = alpha;
-          ctx.strokeStyle = k.color;
-          ctx.lineWidth = 8;
-          ctx.lineCap = 'round';
-          for (let a = 0; a < 3; a++) {
-            ctx.beginPath();
-            ctx.arc(0, 0, k.r * 0.9, a * 2.1, a * 2.1 + 1.35);
-            ctx.stroke();
-          }
-          ctx.restore();
-        }
-      }
-
-      // 紫電閃電鏈（多層電光主脈＋落雷星爆節點）
+      // 紫電閃電鏈（位於主角圖層之下）
       for (const lt of state.lightnings) {
         if (!lt.points || lt.points.length < 2) continue;
         const alpha = clamp(lt.life / lt.maxLife, 0, 1);
@@ -2225,14 +2232,14 @@
         }
       }
 
-      // 我方投射物（音符彈、旋葉飛鏢、鋼鐵拳風、影刃苦無）
+      // 我方投射物（位於主角圖層之下）
       for (const pr of state.projectiles) {
         const sx = pr.x + ox;
         const sy = pr.y + oy;
         if (pr.kind === 'note') {
           const ang = pr.ang !== undefined ? pr.ang : Math.atan2(pr.vy || 0, pr.vx || 1);
           const sz = pr.r * 3.8;
-          if (!SP.drawVfxSprite || !SP.drawVfxSprite(ctx, 'note_projectile', sx, sy, sz * 1.25, sz, { rot: ang, evolved: pr.evolved })) {
+          if (!SP.drawVfxSprite || !SP.drawVfxSprite(ctx, 'note_projectile', sx, sy, sz * 1.25, sz, { rot: ang, alpha: 0.92, evolved: pr.evolved })) {
             ctx.save();
             ctx.translate(sx, sy);
             ctx.fillStyle = pr.color;
@@ -2252,7 +2259,7 @@
         } else if (pr.kind === 'fist') {
           const ang = pr.ang || 0;
           const sz = pr.r * 3.5;
-          if (!SP.drawVfxSprite || !SP.drawVfxSprite(ctx, 'fist_blast', sx, sy, sz * 1.35, sz, { rot: ang, evolved: pr.evolved })) {
+          if (!SP.drawVfxSprite || !SP.drawVfxSprite(ctx, 'fist_blast', sx, sy, sz * 1.35, sz, { rot: ang, alpha: 0.92, evolved: pr.evolved })) {
             ctx.save();
             ctx.translate(sx, sy);
             ctx.rotate(ang);
@@ -2273,7 +2280,7 @@
         } else if (pr.kind === 'kunai') {
           const ang = pr.ang || 0;
           const sz = pr.r * 3.6;
-          if (!SP.drawVfxSprite || !SP.drawVfxSprite(ctx, 'kunai_streak', sx, sy, sz * 1.35, sz, { rot: ang, evolved: pr.evolved })) {
+          if (!SP.drawVfxSprite || !SP.drawVfxSprite(ctx, 'kunai_streak', sx, sy, sz * 1.35, sz, { rot: ang, alpha: 0.92, evolved: pr.evolved })) {
             ctx.save();
             ctx.translate(sx, sy);
             ctx.rotate(ang);
@@ -2292,7 +2299,7 @@
           }
         } else {
           const sz = pr.r * 2.7;
-          if (!SP.drawVfxSprite || !SP.drawVfxSprite(ctx, 'leaf_blade', sx, sy, sz, sz, { rot: pr.rot, evolved: pr.evolved })) {
+          if (!SP.drawVfxSprite || !SP.drawVfxSprite(ctx, 'leaf_blade', sx, sy, sz, sz, { rot: pr.rot, alpha: 0.92, evolved: pr.evolved })) {
             ctx.save();
             ctx.translate(sx, sy);
             ctx.rotate(pr.rot);
@@ -2305,6 +2312,66 @@
             ctx.stroke();
             ctx.restore();
           }
+        }
+      }
+
+      // 玩家主角聚光背光圈＋角色本體＋頭頂血條（始終最上層清楚可見，不被招式遮蔽）
+      ctx.save();
+      const heroHalo = ctx.createRadialGradient(px, py, 4, px, py, 34);
+      heroHalo.addColorStop(0, 'rgba(255, 252, 224, 0.55)');
+      heroHalo.addColorStop(0.6, 'rgba(134, 239, 172, 0.22)');
+      heroHalo.addColorStop(1, 'rgba(134, 239, 172, 0)');
+      ctx.fillStyle = heroHalo;
+      ctx.beginPath();
+      ctx.arc(px, py, 34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      SP.drawInsect(ctx, state.insectId, px, py, 1.18, t, {
+        flip: state.player.facing < 0,
+        hitFlash: state.player.hitFlash > 0,
+      });
+      const bw = 46;
+      const hpRatio = clamp(state.player.hp / state.player.maxHp, 0, 1);
+      ctx.fillStyle = 'rgba(23, 59, 46, 0.85)';
+      ctx.fillRect(px - bw / 2, py + 25, bw, 7);
+      ctx.fillStyle = hpRatio > 0.35 ? '#63d471' : '#ff6b6b';
+      ctx.fillRect(px - bw / 2 + 1, py + 26, (bw - 2) * hpRatio, 5);
+
+      // 鈴蟲星光落提示與隕星光柱（保留天降層次）
+      for (const m of state.meteors) {
+        const prog = 1 - m.timer / m.maxTimer;
+        ctx.save();
+        ctx.strokeStyle = m.evolved ? '#fde047' : m.color;
+        ctx.fillStyle = m.evolved ? 'rgba(253, 224, 71, 0.16)' : 'rgba(255, 198, 255, 0.14)';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.arc(m.x + ox, m.y + oy, m.r * (0.4 + prog * 0.6), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        const starX = m.x + ox + (1 - prog) * 45;
+        const starY = m.y + oy - (1 - prog) * 260;
+        const starSize = 68 + prog * 44;
+        const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
+          ctx,
+          'meteor_star',
+          starX,
+          starY,
+          starSize,
+          starSize,
+          { rot: -0.35 + prog * 0.4, alpha: 0.92, evolved: m.evolved }
+        );
+        if (!drawn) {
+          ctx.save();
+          ctx.fillStyle = m.color;
+          ctx.beginPath();
+          ctx.arc(m.x + ox, starY, 12 + prog * 6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
         }
       }
 
