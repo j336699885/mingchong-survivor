@@ -17,6 +17,8 @@ const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -145,9 +147,11 @@ function resolveStaticPath(pathname) {
   if (clean === '/' || clean === '') clean = '/index.html';
   if (clean.includes('\0') || clean.includes('..') || clean.includes('\\')) return null;
 
-  // 嚴格白名單：只允許根目錄 index.html 與 css/、js/、assets/ 靜態資源
+  // 嚴格白名單：只允許根目錄 index.html、robots.txt、sitemap.xml 與 css/、js/、assets/ 靜態資源
   const isAllowed =
     clean === '/index.html' ||
+    clean === '/robots.txt' ||
+    clean === '/sitemap.xml' ||
     clean.startsWith('/css/') ||
     clean.startsWith('/js/') ||
     clean.startsWith('/assets/');

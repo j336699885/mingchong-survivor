@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://j336699885.github.io/mingchong-survivor/sitemap.xml
