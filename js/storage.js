@@ -16,6 +16,67 @@
     return clean || 'guest';
   }
 
+  function createEmptyDailyState(dayKey) {
+    return {
+      dayKey: dayKey || getDayKey(),
+      progress: {
+        runs: 0,
+        kills: 0,
+        bosses: 0,
+        evolutions: 0,
+        maxSurviveSec: 0,
+        coinsEarned: 0,
+        gacha: 0,
+        listenIds: [],
+        quizAnsweredIds: [],
+        quizScore: 0,
+      },
+      claimedIds: [],
+      bonusClaimed: false,
+      quizDailyClears: [],
+      quizPerfectToday: false,
+    };
+  }
+
+  function sanitizeDailyState(rawDaily, D) {
+    const today = getDayKey();
+    if (!rawDaily || typeof rawDaily !== 'object') {
+      return createEmptyDailyState(today);
+    }
+    const dayKey = /^\d{4}-\d{2}-\d{2}$/.test(String(rawDaily.dayKey || '')) ? String(rawDaily.dayKey) : today;
+    const base = createEmptyDailyState(dayKey);
+    const rp = rawDaily.progress && typeof rawDaily.progress === 'object' ? rawDaily.progress : {};
+    base.progress.runs = Math.max(0, Math.floor(Number(rp.runs) || 0));
+    base.progress.kills = Math.max(0, Math.floor(Number(rp.kills) || 0));
+    base.progress.bosses = Math.max(0, Math.floor(Number(rp.bosses) || 0));
+    base.progress.evolutions = Math.max(0, Math.floor(Number(rp.evolutions) || 0));
+    base.progress.maxSurviveSec = Math.max(0, Math.floor(Number(rp.maxSurviveSec) || 0));
+    base.progress.coinsEarned = Math.max(0, Math.floor(Number(rp.coinsEarned) || 0));
+    base.progress.gacha = Math.max(0, Math.floor(Number(rp.gacha) || 0));
+    base.progress.quizScore = Math.max(0, Math.floor(Number(rp.quizScore) || 0));
+
+    if (Array.isArray(rp.listenIds)) {
+      base.progress.listenIds = Array.from(new Set(rp.listenIds.filter((id) => Boolean(D.INSECT_MAP[id]))));
+    }
+    const quizIds = new Set((D.QUIZZES || []).map((q) => q.id));
+    if (Array.isArray(rp.quizAnsweredIds)) {
+      base.progress.quizAnsweredIds = Array.from(new Set(rp.quizAnsweredIds.filter((id) => quizIds.has(id))));
+    }
+
+    const dailyIds = new Set((D.DAILY_MISSIONS || []).map((m) => m.id));
+    if (Array.isArray(rawDaily.claimedIds)) {
+      base.claimedIds = Array.from(new Set(rawDaily.claimedIds.filter((id) => dailyIds.has(id))));
+    }
+    base.bonusClaimed = Boolean(rawDaily.bonusClaimed);
+
+    const tierIds = new Set((D.QUIZ_CHALLENGE_TIERS || []).map((t) => t.id));
+    if (Array.isArray(rawDaily.quizDailyClears)) {
+      base.quizDailyClears = Array.from(new Set(rawDaily.quizDailyClears.filter((id) => tierIds.has(id))));
+    }
+    base.quizPerfectToday = Boolean(rawDaily.quizPerfectToday);
+    return base;
+  }
+
   function createDefaultState() {
     const D = MCS.Data;
     return {
@@ -28,7 +89,11 @@
       listenedInsects: [],
       discoveredEvolutions: [],
       answeredQuizzes: [],
+      quizMilestonesClaimed: [],
+      quizChallengeClears: [],
+      quizChallengeBest: {},
       claimedAchievements: [],
+      daily: createEmptyDailyState(getDayKey()),
       gachaPulls: 0,
       gachaPity: 0,
       equipmentInventory: [],
@@ -159,6 +224,26 @@
       ? Array.from(new Set(raw.claimedAchievements.filter((id) => achIds.has(id))))
       : [];
 
+    const milestoneIds = new Set((D.QUIZ_MILESTONES || []).map((m) => m.id));
+    merged.quizMilestonesClaimed = Array.isArray(raw.quizMilestonesClaimed)
+      ? Array.from(new Set(raw.quizMilestonesClaimed.filter((id) => milestoneIds.has(id))))
+      : [];
+
+    const tierIds = new Set((D.QUIZ_CHALLENGE_TIERS || []).map((t) => t.id));
+    merged.quizChallengeClears = Array.isArray(raw.quizChallengeClears)
+      ? Array.from(new Set(raw.quizChallengeClears.filter((id) => tierIds.has(id))))
+      : [];
+
+    const cleanQuizBest = {};
+    if (raw.quizChallengeBest && typeof raw.quizChallengeBest === 'object') {
+      for (const tier of D.QUIZ_CHALLENGE_TIERS || []) {
+        const val = Math.floor(Number(raw.quizChallengeBest[tier.id]) || 0);
+        if (val > 0) cleanQuizBest[tier.id] = Math.min(tier.questionCount, val);
+      }
+    }
+    merged.quizChallengeBest = cleanQuizBest;
+    merged.daily = sanitizeDailyState(raw.daily, D);
+
     merged.settings = {
       bgm: raw.settings && typeof raw.settings.bgm === 'boolean' ? raw.settings.bgm : true,
       sfx: raw.settings && typeof raw.settings.sfx === 'boolean' ? raw.settings.sfx : true,
@@ -268,7 +353,16 @@
     if (Array.isArray(s.listenedInsects) && s.listenedInsects.length > 0) return true;
     if (Array.isArray(s.discoveredEvolutions) && s.discoveredEvolutions.length > 0) return true;
     if (Array.isArray(s.answeredQuizzes) && s.answeredQuizzes.length > 0) return true;
+    if (Array.isArray(s.quizMilestonesClaimed) && s.quizMilestonesClaimed.length > 0) return true;
+    if (Array.isArray(s.quizChallengeClears) && s.quizChallengeClears.length > 0) return true;
     if (Array.isArray(s.claimedAchievements) && s.claimedAchievements.length > 0) return true;
+    if (s.daily && s.daily.progress) {
+      const dp = s.daily.progress;
+      if ((Number(dp.runs) || 0) > 0 || (Number(dp.gacha) || 0) > 0 || (Number(dp.quizScore) || 0) > 0) return true;
+      if (Array.isArray(dp.listenIds) && dp.listenIds.length > 0) return true;
+      if (Array.isArray(s.daily.claimedIds) && s.daily.claimedIds.length > 0) return true;
+      if (s.daily.bonusClaimed) return true;
+    }
     if (Array.isArray(s.equipmentInventory) && s.equipmentInventory.length > 0) return true;
     if (s.metaUpgrades && typeof s.metaUpgrades === 'object') {
       for (const k of Object.keys(s.metaUpgrades)) {
@@ -436,15 +530,33 @@
     return { ok: true, level: lv + 1, cost };
   }
 
-  function markListened(insectId) {
+  function ensureDailyState(nowDate) {
+    const s = get();
+    const todayKey = getDayKey(nowDate);
+    if (!s.daily || s.daily.dayKey !== todayKey) {
+      s.daily = createEmptyDailyState(todayKey);
+    }
+    return s.daily;
+  }
+
+  function markListened(insectId, nowDate) {
     const s = get();
     if (!MCS.Data.INSECT_MAP[insectId]) return false;
+    let isNewLifetime = false;
+    let isNewDaily = false;
     if (!s.listenedInsects.includes(insectId)) {
       s.listenedInsects.push(insectId);
-      save();
-      return true;
+      isNewLifetime = true;
     }
-    return false;
+    const daily = ensureDailyState(nowDate);
+    if (!daily.progress.listenIds.includes(insectId)) {
+      daily.progress.listenIds.push(insectId);
+      isNewDaily = true;
+    }
+    if (isNewLifetime || isNewDaily) {
+      save();
+    }
+    return isNewLifetime;
   }
 
   function markEvolutionDiscovered(weaponId) {
@@ -459,37 +571,73 @@
     return false;
   }
 
-  function answerQuiz(quizId, choiceIndex) {
+  function answerQuiz(quizId, choiceIndex, opts) {
     const s = get();
+    const options = opts || {};
     const quiz = (MCS.Data.QUIZZES || []).find((q) => q.id === quizId);
     if (!quiz) return { ok: false, reason: 'not_found' };
     if (choiceIndex !== quiz.answer) {
       return { ok: true, correct: false, explanation: quiz.explanation };
     }
     if (!Array.isArray(s.answeredQuizzes)) s.answeredQuizzes = [];
-    if (!s.answeredQuizzes.includes(quiz.id)) {
+    const newlyRewarded = !s.answeredQuizzes.includes(quiz.id);
+    if (newlyRewarded) {
       s.answeredQuizzes.push(quiz.id);
       s.coins += quiz.reward;
-      save();
-      return { ok: true, correct: true, newlyRewarded: true, reward: quiz.reward, explanation: quiz.explanation };
     }
-    return { ok: true, correct: true, newlyRewarded: false, reward: 0, explanation: quiz.explanation };
+
+    let dailyUpdated = false;
+    if (!options.skipDailyCount) {
+      const daily = ensureDailyState(options.nowDate);
+      if (!daily.progress.quizAnsweredIds.includes(quiz.id)) {
+        daily.progress.quizAnsweredIds.push(quiz.id);
+        daily.progress.quizScore += 1;
+        dailyUpdated = true;
+      }
+    }
+
+    if (newlyRewarded || dailyUpdated) {
+      save();
+    }
+    return {
+      ok: true,
+      correct: true,
+      newlyRewarded,
+      reward: newlyRewarded ? quiz.reward : 0,
+      explanation: quiz.explanation,
+    };
   }
 
-  function recordRunResult(summary) {
+  function recordRunResult(summary, nowDate) {
     const s = get();
     const coinsEarned = Math.max(0, Math.floor(summary.coins || 0));
+    const kills = Math.max(0, Math.floor(summary.kills || 0));
+    const bosses = Math.max(0, Math.floor(summary.bossesDefeated || 0));
+    const evolutions = Math.max(0, Math.floor(summary.evolutions || 0));
+    const timeSec = Math.max(0, Math.floor(summary.time || 0));
+
     s.coins += coinsEarned;
     s.runsPlayed += 1;
-    s.totalKills += Math.max(0, Math.floor(summary.kills || 0));
-    s.bossesDefeated += Math.max(0, Math.floor(summary.bossesDefeated || 0));
-    s.evolutionsTriggered += Math.max(0, Math.floor(summary.evolutions || 0));
+    s.totalKills += kills;
+    s.bossesDefeated += bosses;
+    s.evolutionsTriggered += evolutions;
     if (summary.victory) s.clears += 1;
     if ((summary.time || 0) > s.bestTime) s.bestTime = summary.time;
     if ((summary.kills || 0) > s.bestKills) s.bestKills = summary.kills;
     if ((summary.finalBossDamage || 0) > (s.bestBossDamage || 0)) {
       s.bestBossDamage = Math.floor(summary.finalBossDamage || 0);
     }
+
+    const daily = ensureDailyState(nowDate);
+    daily.progress.runs += 1;
+    daily.progress.kills += kills;
+    daily.progress.bosses += bosses;
+    daily.progress.evolutions += evolutions;
+    daily.progress.coinsEarned += coinsEarned;
+    if (timeSec > daily.progress.maxSurviveSec) {
+      daily.progress.maxSurviveSec = timeSec;
+    }
+
     save({ immediate: true });
     return getClaimableAchievements();
   }
@@ -697,6 +845,230 @@
     return { total, claimed };
   }
 
+  // ===== 每日任務與圖鑑問答闖關獎勵 =====
+  function getDailyStatValue(daily, stat) {
+    if (!daily || !daily.progress) return 0;
+    if (stat === 'listenCount') {
+      return Array.isArray(daily.progress.listenIds) ? daily.progress.listenIds.length : 0;
+    }
+    return Math.max(0, Math.floor(Number(daily.progress[stat]) || 0));
+  }
+
+  function getDailyMissionStatus(nowDate) {
+    const D = MCS.Data;
+    const daily = ensureDailyState(nowDate);
+    const defs = D.getDailyMissions ? D.getDailyMissions(daily.dayKey) : [];
+    const missions = defs.map((m) => {
+      const rawVal = getDailyStatValue(daily, m.stat);
+      const current = Math.min(m.target, rawVal);
+      const done = rawVal >= m.target;
+      const claimed = daily.claimedIds.includes(m.id);
+      return Object.assign({}, m, { current, done, claimed });
+    });
+
+    const completedCount = missions.filter((m) => m.done).length;
+    const claimedCount = missions.filter((m) => m.claimed).length;
+    const allDone = missions.length > 0 && completedCount === missions.length;
+    const allClaimed = missions.length > 0 && claimedCount === missions.length;
+    const bonusReady = allDone && !daily.bonusClaimed;
+    const readyMissionCount = missions.filter((m) => m.done && !m.claimed).length;
+
+    return {
+      dayKey: daily.dayKey,
+      nextResetMs: getNextDayResetMs(nowDate),
+      missions,
+      completedCount,
+      claimedCount,
+      totalCount: missions.length,
+      allDone,
+      allClaimed,
+      bonusReady,
+      bonusClaimed: Boolean(daily.bonusClaimed),
+      claimableCount: readyMissionCount + (bonusReady ? 1 : 0),
+    };
+  }
+
+  function grantBonusEquipment(minRarityId, rngFn) {
+    const rand = rngFn || Math.random;
+    const D = MCS.Data;
+    const s = get();
+    if (!minRarityId) return null;
+    if (s.equipmentInventory.length >= D.EQUIP_MAX_INVENTORY) return null;
+
+    const minRar = D.EQUIP_RARITY_MAP[minRarityId];
+    const minRank = minRar ? minRar.rank : 1;
+    const poolRarities = D.EQUIP_RARITIES.filter((r) => r.rank >= minRank);
+    const rarityObj = pickWeightedRarity(poolRarities.length > 0 ? poolRarities : D.EQUIP_RARITIES, rand);
+
+    const useUnlockedPool = s.unlockedInsects.length > 0 && rand() < 0.7;
+    const charPool = useUnlockedPool ? s.unlockedInsects : D.INSECTS.map((x) => x.id);
+    const pickedInsId = charPool[Math.floor(rand() * charPool.length)];
+    const pickedSlot = D.EQUIP_SLOTS[Math.floor(rand() * D.EQUIP_SLOTS.length)].id;
+
+    const item = createEquipmentItem(pickedInsId, pickedSlot, rarityObj.id, Date.now());
+    s.equipmentInventory.push(item);
+    return item;
+  }
+
+  function claimDailyMission(missionId, nowDate) {
+    const s = get();
+    const status = getDailyMissionStatus(nowDate);
+    const mission = status.missions.find((m) => m.id === missionId);
+    if (!mission || !mission.done || mission.claimed) return { ok: false };
+    s.daily.claimedIds.push(mission.id);
+    s.coins += mission.reward;
+    save();
+    return { ok: true, reward: mission.reward, mission };
+  }
+
+  function claimDailyAllClearBonus(nowDate, rngFn) {
+    const D = MCS.Data;
+    const s = get();
+    const status = getDailyMissionStatus(nowDate);
+    if (!status.allDone || status.bonusClaimed) return { ok: false };
+    const bonus = D.DAILY_ALL_CLEAR_BONUS;
+    const equipItem = grantBonusEquipment(bonus.minEquipRarity, rngFn);
+    const coinsAdded = equipItem ? bonus.coins : (bonus.fallbackCoins || bonus.coins);
+    s.coins += coinsAdded;
+    s.daily.bonusClaimed = true;
+    save();
+    return { ok: true, coinsAdded, equipItem, inventoryFullFallback: !equipItem };
+  }
+
+  function claimAllDailyMissions(nowDate, rngFn) {
+    const status = getDailyMissionStatus(nowDate);
+    let totalCoins = 0;
+    const claimedMissions = [];
+    for (const m of status.missions) {
+      if (m.done && !m.claimed) {
+        const res = claimDailyMission(m.id, nowDate);
+        if (res.ok) {
+          totalCoins += res.reward;
+          claimedMissions.push(m);
+        }
+      }
+    }
+    let bonusResult = null;
+    const afterStatus = getDailyMissionStatus(nowDate);
+    if (afterStatus.bonusReady) {
+      const bRes = claimDailyAllClearBonus(nowDate, rngFn);
+      if (bRes.ok) {
+        totalCoins += bRes.coinsAdded;
+        bonusResult = bRes;
+      }
+    }
+    return { totalCoins, claimedMissions, bonusResult };
+  }
+
+  function getQuizMilestoneStatus() {
+    const D = MCS.Data;
+    const s = get();
+    const answeredCount = Array.isArray(s.answeredQuizzes) ? s.answeredQuizzes.length : 0;
+    const claimedSet = new Set(Array.isArray(s.quizMilestonesClaimed) ? s.quizMilestonesClaimed : []);
+    const milestones = (D.QUIZ_MILESTONES || []).map((m) => {
+      const reached = answeredCount >= m.count;
+      const claimed = claimedSet.has(m.id);
+      return Object.assign({}, m, { answeredCount, reached, claimed });
+    });
+    const claimableCount = milestones.filter((m) => m.reached && !m.claimed).length;
+    return { answeredCount, totalQuizzes: (D.QUIZZES || []).length, milestones, claimableCount };
+  }
+
+  function claimQuizMilestone(milestoneId, rngFn) {
+    const D = MCS.Data;
+    const s = get();
+    const status = getQuizMilestoneStatus();
+    const m = status.milestones.find((x) => x.id === milestoneId);
+    if (!m || !m.reached || m.claimed) return { ok: false };
+    if (!Array.isArray(s.quizMilestonesClaimed)) s.quizMilestonesClaimed = [];
+    s.quizMilestonesClaimed.push(m.id);
+
+    let equipItem = null;
+    let coinsAdded = m.coins;
+    if (m.equipRarity) {
+      equipItem = grantBonusEquipment(m.equipRarity, rngFn);
+      if (!equipItem && m.fallbackCoins) {
+        coinsAdded = m.fallbackCoins;
+      }
+    }
+    s.coins += coinsAdded;
+    save();
+    return { ok: true, coinsAdded, equipItem, milestone: m };
+  }
+
+  function completeQuizChallenge(tierId, correctCount, totalCount, opts) {
+    const D = MCS.Data;
+    const s = get();
+    const options = opts || {};
+    const tier = (D.QUIZ_CHALLENGE_TIERS || []).find((t) => t.id === tierId);
+    if (!tier) return { ok: false, reason: 'not_found' };
+
+    const total = Math.max(1, Math.floor(Number(totalCount) || tier.questionCount));
+    const correct = Math.max(0, Math.min(total, Math.floor(Number(correctCount) || 0)));
+    const passed = correct >= tier.passScore;
+
+    if (!s.quizChallengeBest || typeof s.quizChallengeBest !== 'object') s.quizChallengeBest = {};
+    const prevBest = Number(s.quizChallengeBest[tier.id]) || 0;
+    if (correct > prevBest) {
+      s.quizChallengeBest[tier.id] = correct;
+    }
+
+    const daily = ensureDailyState(options.nowDate);
+    if (correct > 0) {
+      daily.progress.quizScore += correct;
+    }
+
+    let coinsAdded = 0;
+    let firstClear = false;
+    let dailyClear = false;
+    let perfectBonus = false;
+    let equipItem = null;
+
+    if (passed) {
+      if (!Array.isArray(s.quizChallengeClears)) s.quizChallengeClears = [];
+      if (!s.quizChallengeClears.includes(tier.id)) {
+        s.quizChallengeClears.push(tier.id);
+        firstClear = true;
+        if (tier.firstClearRarity) {
+          equipItem = grantBonusEquipment(tier.firstClearRarity, options.rngFn);
+          coinsAdded += equipItem ? tier.firstClearCoins : (tier.firstClearFallbackCoins || tier.firstClearCoins);
+        } else {
+          coinsAdded += tier.firstClearCoins;
+        }
+      }
+
+      if (!daily.quizDailyClears.includes(tier.id)) {
+        daily.quizDailyClears.push(tier.id);
+        dailyClear = true;
+        coinsAdded += tier.dailyCoins;
+      }
+
+      if (tier.perfectBonusCoins > 0 && correct >= total && !daily.quizPerfectToday) {
+        daily.quizPerfectToday = true;
+        perfectBonus = true;
+        coinsAdded += tier.perfectBonusCoins;
+      }
+    }
+
+    s.coins += coinsAdded;
+    save();
+
+    const rank = !passed ? 'C' : correct >= total ? 'S' : correct >= total - 1 ? 'A' : 'B';
+    return {
+      ok: true,
+      tier,
+      passed,
+      rank,
+      correct,
+      total,
+      coinsAdded,
+      firstClear,
+      dailyClear,
+      perfectBonus,
+      equipItem,
+    };
+  }
+
   // 夏夜扭蛋屋（支援保底必出未解鎖鳴蟲）
   function rollGacha(count, rngFn) {
     const rand = rngFn || Math.random;
@@ -708,6 +1080,7 @@
 
     s.coins -= cost;
     const results = [];
+    ensureDailyState().progress.gacha += n;
 
     for (let i = 0; i < n; i++) {
       s.gachaPulls += 1;
@@ -816,6 +1189,7 @@
 
     const highRarities = D.EQUIP_RARITIES.filter((r) => r.rank >= 3); // SR, SSR, UR
     s.coins -= cost;
+    ensureDailyState().progress.gacha += n;
     const nowBase = Date.now();
     const results = [];
 
@@ -1121,6 +1495,13 @@
     getClaimableAchievements,
     claimAchievement,
     claimAllAchievements,
+    getDailyMissionStatus,
+    claimDailyMission,
+    claimDailyAllClearBonus,
+    claimAllDailyMissions,
+    getQuizMilestoneStatus,
+    claimQuizMilestone,
+    completeQuizChallenge,
     rollGacha,
     rollEquipGacha,
     equipItem,

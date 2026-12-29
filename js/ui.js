@@ -57,6 +57,9 @@
     let bugdexGearSlot = null;
     let quizIndex = 0;
     let quizFeedback = null;
+    let quizMode = 'practice'; // 'practice' | 'challenge'
+    let quizChallenge = null;
+    let achTab = 'daily'; // 'daily' | 'ach'
     let bellTempC = 25;
     let recipesReturnToPause = false;
     let guideSlideIdx = 0;
@@ -198,13 +201,26 @@
       $('menu-best-kills').textContent = st.bestKills;
       $('menu-clears').textContent = st.clears;
 
-      const claimable = MCS.Storage.getClaimableAchievements().length;
+      const dailyStatus = MCS.Storage.getDailyMissionStatus ? MCS.Storage.getDailyMissionStatus() : { claimableCount: 0 };
+      const achClaimable = MCS.Storage.getClaimableAchievements().length;
+      const totalClaimable = dailyStatus.claimableCount + achClaimable;
       const badge = $('ach-badge');
-      if (claimable > 0) {
-        badge.textContent = claimable;
+      if (totalClaimable > 0) {
+        badge.textContent = totalClaimable;
         badge.classList.remove('hidden');
       } else {
         badge.classList.add('hidden');
+      }
+
+      const bugdexBadge = $('bugdex-badge');
+      if (bugdexBadge && MCS.Storage.getQuizMilestoneStatus) {
+        const qMs = MCS.Storage.getQuizMilestoneStatus();
+        if (qMs.claimableCount > 0) {
+          bugdexBadge.textContent = qMs.claimableCount;
+          bugdexBadge.classList.remove('hidden');
+        } else {
+          bugdexBadge.classList.add('hidden');
+        }
       }
 
       // 屬性條
@@ -1035,6 +1051,42 @@
       renderBugdexGear(ins.id);
     }
 
+    function shuffleCopy(list) {
+      const arr = list.slice();
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = arr[i];
+        arr[i] = arr[j];
+        arr[j] = tmp;
+      }
+      return arr;
+    }
+
+    function startQuizChallenge(tierId) {
+      const D = MCS.Data;
+      const tier = (D.QUIZ_CHALLENGE_TIERS || []).find((t) => t.id === tierId);
+      if (!tier) return;
+      const pool = shuffleCopy(D.QUIZZES || []);
+      const questions = pool.slice(0, Math.min(tier.questionCount, pool.length));
+      quizMode = 'challenge';
+      quizFeedback = null;
+      quizChallenge = {
+        tierId: tier.id,
+        questions,
+        index: 0,
+        correctCount: 0,
+        combo: 0,
+        maxCombo: 0,
+        startedAt: Date.now(),
+        answeredCurrent: false,
+        chosenIdx: -1,
+        isCorrect: false,
+        firstTimeCoins: 0,
+        result: null,
+      };
+      renderWiki();
+    }
+
     // 鳴蟲百科教室與有獎小問答
     function renderWiki() {
       const D = MCS.Data;
@@ -1057,7 +1109,261 @@
       $('wiki-quiz-progress').textContent = '已答對 ' + answeredSet.size + ' / ' + quizzes.length;
       if (quizIndex >= quizzes.length) quizIndex = 0;
 
+      // 累計答題里程碑獎勵條
+      const msEl = $('wiki-quiz-milestones');
+      if (msEl && MCS.Storage.getQuizMilestoneStatus) {
+        const msStatus = MCS.Storage.getQuizMilestoneStatus();
+        msEl.innerHTML = msStatus.milestones
+          .map((m) => {
+            const rewardText = m.equipRarity
+              ? '+' + m.coins + '♪ ＋ ' + m.equipRarity + '以上裝備'
+              : '+' + m.coins + '♪';
+            const cls = m.claimed ? 'claimed' : m.reached ? 'ready' : '';
+            const btnText = m.claimed
+              ? '已領取 ✓'
+              : m.reached
+                ? '領取獎勵'
+                : '進度 ' + Math.min(m.answeredCount, m.count) + '/' + m.count;
+            return (
+              '<div class="quiz-ms-card ' + cls + '">' +
+              '<div class="quiz-ms-head"><span>' + m.emoji + ' ' + escapeHtml(m.name) + '</span><span>' + rewardText + '</span></div>' +
+              '<small class="muted">' + escapeHtml(m.desc) + '</small>' +
+              '<button type="button" class="btn small ' + (m.claimed ? 'secondary' : m.reached ? 'gold' : 'secondary') + '" data-quiz-ms="' + m.id + '" ' +
+              (m.reached && !m.claimed ? '' : 'disabled') + '>' + btnText + '</button>' +
+              '</div>'
+            );
+          })
+          .join('');
+
+        msEl.querySelectorAll('button[data-quiz-ms]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            MCS.Audio.unlock();
+            const res = MCS.Storage.claimQuizMilestone(btn.dataset.quizMs);
+            if (!res.ok) return;
+            if (res.equipItem) {
+              MCS.Audio.playEvolve();
+              showToast('🎁 里程碑達標！+' + res.coinsAdded + ' 金音幣＆獲得「' + D.getEquipDisplayName(res.equipItem) + '」！');
+            } else {
+              MCS.Audio.playChest();
+              showToast('🎉 里程碑達標！獲得 +' + res.coinsAdded + ' 金音幣！');
+            }
+            $('bugdex-coins').textContent = MCS.Storage.get().coins;
+            renderWiki();
+            refreshMenu();
+          });
+        });
+      }
+
+      // 模式切換列（自由練習／初階闖關／大師全能戰）
+      const modesEl = $('wiki-quiz-modes');
+      if (modesEl) {
+        const dailyClears = (st.daily && st.daily.dayKey === MCS.Storage.getDayKey() && Array.isArray(st.daily.quizDailyClears))
+          ? st.daily.quizDailyClears
+          : [];
+        const firstClears = Array.isArray(st.quizChallengeClears) ? st.quizChallengeClears : [];
+        const tiers = D.QUIZ_CHALLENGE_TIERS || [];
+        modesEl.innerHTML =
+          '<button type="button" class="quiz-mode-btn ' + (quizMode === 'practice' ? 'active' : '') + '" data-qmode="practice">' +
+          '<b>📖 自由練習模式</b>' +
+          '<small>10 題自由翻閱・首次答對 +20♪</small>' +
+          '</button>' +
+          tiers.map((t) => {
+            const active = quizMode === 'challenge' && quizChallenge && quizChallenge.tierId === t.id;
+            const isFirstPending = !firstClears.includes(t.id);
+            const isDailyDone = dailyClears.includes(t.id);
+            const sub = (isFirstPending ? '首通 +' + t.firstClearCoins + '♪' + (t.firstClearRarity ? '+' + t.firstClearRarity + '裝' : '') + '｜' : '') +
+              (isDailyDone ? '今日闖關已領 ✓' : '每日獎勵 +' + t.dailyCoins + '♪');
+            return (
+              '<button type="button" class="quiz-mode-btn ' + (active ? 'active' : '') + '" data-qtier="' + t.id + '">' +
+              '<b>' + t.emoji + ' ' + escapeHtml(t.name) + '</b>' +
+              '<small>' + escapeHtml(sub) + '</small>' +
+              '</button>'
+            );
+          }).join('');
+
+        modesEl.querySelectorAll('button[data-qmode="practice"]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            MCS.Audio.unlock();
+            MCS.Audio.playClick();
+            quizMode = 'practice';
+            quizChallenge = null;
+            quizFeedback = null;
+            renderWiki();
+          });
+        });
+        modesEl.querySelectorAll('button[data-qtier]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            MCS.Audio.unlock();
+            MCS.Audio.playClick();
+            startQuizChallenge(btn.dataset.qtier);
+          });
+        });
+      }
+
       const navEl = $('wiki-quiz-nav');
+      const cardEl = $('wiki-quiz-card');
+
+      // 問答連戰闖關視圖
+      if (quizMode === 'challenge' && quizChallenge) {
+        navEl.classList.add('hidden');
+        const tier = (D.QUIZ_CHALLENGE_TIERS || []).find((t) => t.id === quizChallenge.tierId);
+        if (quizChallenge.result) {
+          const r = quizChallenge.result;
+          const elapsedSec = Math.max(1, Math.round((quizChallenge.finishedAt - quizChallenge.startedAt) / 1000));
+          const tags = [];
+          if (r.coinsAdded > 0) tags.push('💰 共獲得 +' + r.coinsAdded + ' 金音幣');
+          if (quizChallenge.firstTimeCoins > 0) tags.push('💡 新題目獎勵 +' + quizChallenge.firstTimeCoins + '♪');
+          if (r.firstClear) tags.push('🏅 首次過關達成！');
+          if (r.dailyClear) tags.push('📅 今日闖關首勝！');
+          if (r.perfectBonus) tags.push('👑 滿分 S 級加碼！');
+          if (r.equipItem) tags.push('🎁 獲得專屬裝備：' + D.getEquipDisplayName(r.equipItem));
+
+          cardEl.innerHTML =
+            '<div class="quiz-result-card">' +
+            '<div class="quiz-result-head">' +
+            '<div><h4 style="margin:0">' + (r.passed ? '🎉 闖關成功！' : '💪 差一點點，再接再厲！') + ' — ' + escapeHtml(tier ? tier.name : '') + '</h4>' +
+            '<small class="muted">答對 ' + r.correct + ' / ' + r.total + ' 題（過關門檻 ' + (tier ? tier.passScore : 0) + ' 題）・最高連擊 ' + quizChallenge.maxCombo + '・耗時 ' + elapsedSec + ' 秒</small></div>' +
+            '<div class="quiz-rank-badge rank-' + r.rank + '">' + r.rank + '</div>' +
+            '</div>' +
+            (tags.length > 0
+              ? '<div class="quiz-reward-tags">' + tags.map((tg) => '<span class="quiz-reward-tag">' + escapeHtml(tg) + '</span>').join('') + '</div>'
+              : '<div class="muted" style="font-size:0.84rem">本關今日獎勵已領取或未達過關門檻，仍可重複練習累積知識！</div>') +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+            '<button type="button" class="btn gold" data-quiz-action="retry">🔄 再挑戰一次</button>' +
+            '<button type="button" class="btn secondary" data-quiz-action="back">📖 回到自由練習</button>' +
+            '</div></div>';
+
+          const retryBtn = cardEl.querySelector('[data-quiz-action="retry"]');
+          if (retryBtn) {
+            retryBtn.addEventListener('click', () => {
+              MCS.Audio.unlock();
+              MCS.Audio.playClick();
+              startQuizChallenge(quizChallenge.tierId);
+            });
+          }
+          const backBtn = cardEl.querySelector('[data-quiz-action="back"]');
+          if (backBtn) {
+            backBtn.addEventListener('click', () => {
+              MCS.Audio.unlock();
+              MCS.Audio.playClick();
+              quizMode = 'practice';
+              quizChallenge = null;
+              renderWiki();
+            });
+          }
+          return;
+        }
+
+        const q = quizChallenge.questions[quizChallenge.index];
+        if (!q) return;
+        const total = quizChallenge.questions.length;
+        const isLast = quizChallenge.index >= total - 1;
+        const fbHtml = quizChallenge.answeredCurrent
+          ? '<div class="quiz-feedback ' + (quizChallenge.isCorrect ? 'ok' : 'bad') + '">' +
+            (quizChallenge.isCorrect ? '✓ 答對了！' : '✗ 答錯了，正確答案是 ' + String.fromCharCode(65 + q.answer) + '！') +
+            escapeHtml(q.explanation) + '</div>' +
+            '<div style="margin-top:10px;display:flex;justify-content:flex-end">' +
+            '<button type="button" class="btn primary" data-quiz-action="next">' + (isLast ? '🏆 查看闖關結算' : '下一題 ➡') + '</button></div>'
+          : '';
+
+        cardEl.innerHTML =
+          '<div class="quiz-challenge-bar">' +
+          '<span>' + (tier ? tier.emoji + ' ' + escapeHtml(tier.name) : '') + '｜第 ' + (quizChallenge.index + 1) + ' / ' + total + ' 題</span>' +
+          '<span>✓ 答對 ' + quizChallenge.correctCount + '｜🔥 連擊 ' + quizChallenge.combo + '</span>' +
+          '<button type="button" class="btn small secondary" data-quiz-action="abort">結束返回</button>' +
+          '</div>' +
+          '<div class="quiz-q">' + escapeHtml(q.question) + '</div>' +
+          '<div class="quiz-opts">' +
+          q.options.map((opt, idx) => {
+            let cls = 'quiz-opt';
+            if (quizChallenge.answeredCurrent) {
+              if (idx === q.answer) cls += ' correct';
+              else if (idx === quizChallenge.chosenIdx) cls += ' wrong';
+            }
+            return '<button type="button" class="' + cls + '" data-ch-opt="' + idx + '" ' +
+              (quizChallenge.answeredCurrent ? 'disabled' : '') + '>' +
+              String.fromCharCode(65 + idx) + '. ' + escapeHtml(opt) + '</button>';
+          }).join('') +
+          '</div>' + fbHtml;
+
+        const abortBtn = cardEl.querySelector('[data-quiz-action="abort"]');
+        if (abortBtn) {
+          abortBtn.addEventListener('click', () => {
+            MCS.Audio.unlock();
+            MCS.Audio.playClick();
+            quizMode = 'practice';
+            quizChallenge = null;
+            renderWiki();
+          });
+        }
+        cardEl.querySelectorAll('button[data-ch-opt]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (quizChallenge.answeredCurrent) return;
+            MCS.Audio.unlock();
+            const chosen = Number(btn.dataset.chOpt);
+            const res = MCS.Storage.answerQuiz(q.id, chosen, { skipDailyCount: true });
+            if (!res.ok) return;
+            quizChallenge.answeredCurrent = true;
+            quizChallenge.chosenIdx = chosen;
+            quizChallenge.isCorrect = Boolean(res.correct);
+            if (res.correct) {
+              quizChallenge.correctCount += 1;
+              quizChallenge.combo += 1;
+              if (quizChallenge.combo > quizChallenge.maxCombo) quizChallenge.maxCombo = quizChallenge.combo;
+              if (res.newlyRewarded) {
+                quizChallenge.firstTimeCoins += res.reward;
+                MCS.Audio.playChest();
+              } else {
+                MCS.Audio.playLevelUp();
+              }
+            } else {
+              quizChallenge.combo = 0;
+              MCS.Audio.playClick();
+            }
+            $('bugdex-coins').textContent = MCS.Storage.get().coins;
+            renderWiki();
+            refreshMenu();
+          });
+        });
+        const nextBtn = cardEl.querySelector('[data-quiz-action="next"]');
+        if (nextBtn) {
+          nextBtn.addEventListener('click', () => {
+            MCS.Audio.unlock();
+            if (!isLast) {
+              MCS.Audio.playClick();
+              quizChallenge.index += 1;
+              quizChallenge.answeredCurrent = false;
+              quizChallenge.chosenIdx = -1;
+              quizChallenge.isCorrect = false;
+              renderWiki();
+            } else {
+              quizChallenge.finishedAt = Date.now();
+              const finishRes = MCS.Storage.completeQuizChallenge(
+                quizChallenge.tierId,
+                quizChallenge.correctCount,
+                quizChallenge.questions.length
+              );
+              quizChallenge.result = finishRes;
+              if (finishRes.equipItem) {
+                MCS.Audio.playEvolve();
+                showToast('🎊 闖關成功！獲得「' + D.getEquipDisplayName(finishRes.equipItem) + '」！');
+              } else if (finishRes.passed) {
+                MCS.Audio.playChest();
+                if (finishRes.coinsAdded > 0) showToast('🎉 闖關過關！獲得 +' + finishRes.coinsAdded + ' 金音幣！');
+              } else {
+                MCS.Audio.playClick();
+              }
+              $('bugdex-coins').textContent = MCS.Storage.get().coins;
+              renderWiki();
+              refreshMenu();
+            }
+          });
+        }
+        return;
+      }
+
+      // 自由練習模式
+      navEl.classList.remove('hidden');
       navEl.innerHTML = quizzes
         .map(
           (q, idx) =>
@@ -1080,7 +1386,6 @@
       const q = quizzes[quizIndex];
       if (!q) return;
       const alreadyDone = answeredSet.has(q.id);
-      const cardEl = $('wiki-quiz-card');
       const fbHtml = quizFeedback && quizFeedback.quizId === q.id
         ? '<div class="quiz-feedback ' + (quizFeedback.correct ? 'ok' : 'bad') + '">' +
           escapeHtml(quizFeedback.text) + '</div>'
@@ -1137,6 +1442,7 @@
           }
           $('bugdex-coins').textContent = MCS.Storage.get().coins;
           renderWiki();
+          refreshMenu();
         });
       });
     }
@@ -1603,8 +1909,26 @@
       if (grid) grid.scrollTop = prevScrollTop;
     }
 
-    // 成就清單
-    function openAchievements() {
+    function formatResetCountdown(targetMs) {
+      const diff = Math.max(0, targetMs - Date.now());
+      const totalSec = Math.floor(diff / 1000);
+      const hrs = Math.floor(totalSec / 3600);
+      const mins = Math.floor((totalSec % 3600) / 60);
+      const secs = totalSec % 60;
+      if (hrs > 0) return hrs + ' 小時 ' + mins + ' 分';
+      return mins + ' 分 ' + secs + ' 秒';
+    }
+
+    // 每日任務與成就清單
+    function openAchievements(initialTab) {
+      if (initialTab === 'daily' || initialTab === 'ach') {
+        achTab = initialTab;
+      } else {
+        const dailyReady = MCS.Storage.getDailyMissionStatus ? MCS.Storage.getDailyMissionStatus().claimableCount : 0;
+        const achReady = MCS.Storage.getClaimableAchievements().length;
+        if (dailyReady > 0) achTab = 'daily';
+        else if (achReady > 0) achTab = 'ach';
+      }
       renderAchievements();
       $('scr-achievements').classList.remove('hidden');
     }
@@ -1613,10 +1937,40 @@
       const D = MCS.Data;
       const st = MCS.Storage.get();
       $('ach-coins').textContent = st.coins;
-      const claimable = MCS.Storage.getClaimableAchievements().length;
-      $('btn-claim-all').disabled = claimable === 0;
 
-      $('ach-list').innerHTML = D.ACHIEVEMENTS.map((a) => {
+      const dailyStatus = MCS.Storage.getDailyMissionStatus();
+      const achClaimable = MCS.Storage.getClaimableAchievements().length;
+
+      const tabsEl = $('ach-tabs');
+      if (tabsEl) {
+        tabsEl.querySelectorAll('button[data-achtab]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.achtab === achTab);
+        });
+      }
+      if ($('daily-tab-count')) {
+        $('daily-tab-count').textContent = dailyStatus.claimableCount;
+        $('daily-tab-count').classList.toggle('hidden', dailyStatus.claimableCount === 0);
+      }
+      if ($('ach-tab-count')) {
+        $('ach-tab-count').textContent = achClaimable;
+        $('ach-tab-count').classList.toggle('hidden', achClaimable === 0);
+      }
+
+      const dailyPanel = $('daily-panel');
+      const achListEl = $('ach-list');
+      if (achTab === 'daily') {
+        if (dailyPanel) dailyPanel.classList.remove('hidden');
+        if (achListEl) achListEl.classList.add('hidden');
+        $('btn-claim-all').disabled = dailyStatus.claimableCount === 0;
+        renderDailyMissions(dailyStatus);
+        return;
+      }
+
+      if (dailyPanel) dailyPanel.classList.add('hidden');
+      if (achListEl) achListEl.classList.remove('hidden');
+      $('btn-claim-all').disabled = achClaimable === 0;
+
+      achListEl.innerHTML = D.ACHIEVEMENTS.map((a) => {
         const claimed = st.claimedAchievements.includes(a.id);
         const done = a.check(st);
         const [cur, max] = a.progress(st);
@@ -1631,7 +1985,7 @@
         );
       }).join('');
 
-      $('ach-list').querySelectorAll('button[data-ach]').forEach((btn) => {
+      achListEl.querySelectorAll('button[data-ach]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const res = MCS.Storage.claimAchievement(btn.dataset.ach);
           if (res.ok) {
@@ -1642,6 +1996,76 @@
           }
         });
       });
+    }
+
+    function renderDailyMissions(dailyStatus) {
+      const D = MCS.Data;
+      const status = dailyStatus || MCS.Storage.getDailyMissionStatus();
+      const resetEl = $('daily-reset-note');
+      if (resetEl) {
+        resetEl.innerHTML =
+          '<span>📅 今日任務（' + escapeHtml(status.dayKey) + '）｜已完成 ' + status.completedCount + ' / ' + status.totalCount + '</span>' +
+          '<span>⏳ 距離 00:00 重置還有 ' + escapeHtml(formatResetCountdown(status.nextResetMs)) + '</span>';
+      }
+
+      const listEl = $('daily-list');
+      if (listEl) {
+        listEl.innerHTML = status.missions.map((m) => {
+          const pct = Math.min(100, Math.round((m.current / m.target) * 100));
+          return (
+            '<div class="ach-row ' + (m.claimed ? 'claimed' : m.done ? 'ready' : '') + '">' +
+            '<div class="ach-info"><b>' + m.emoji + ' ' + escapeHtml(m.name) + '</b><p>' + escapeHtml(m.desc) + '</p>' +
+            '<div class="ach-bar"><i style="width:' + pct + '%"></i></div><small>' + m.current + ' / ' + m.target + '</small></div>' +
+            '<button type="button" class="btn small ' + (m.claimed ? 'secondary' : m.done ? 'gold' : 'secondary') + '" data-daily-id="' + m.id + '" ' +
+            (m.done && !m.claimed ? '' : 'disabled') + '>' +
+            (m.claimed ? '已領取' : '領 ' + m.reward + '♪') + '</button></div>'
+          );
+        }).join('');
+
+        listEl.querySelectorAll('button[data-daily-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            MCS.Audio.unlock();
+            const res = MCS.Storage.claimDailyMission(btn.dataset.dailyId);
+            if (res.ok) {
+              MCS.Audio.playChest();
+              showToast('每日任務領取 +' + res.reward + ' 金音幣！');
+              renderAchievements();
+              refreshMenu();
+            }
+          });
+        });
+      }
+
+      const bonusEl = $('daily-bonus-card');
+      const bonusDef = D.DAILY_ALL_CLEAR_BONUS;
+      if (bonusEl && bonusDef) {
+        bonusEl.className = 'daily-bonus-card ' + (status.bonusClaimed ? 'claimed' : status.bonusReady ? 'ready' : '');
+        bonusEl.innerHTML =
+          '<div class="ach-info"><b>🎁 ' + escapeHtml(bonusDef.name) + '（' + status.completedCount + ' / ' + status.totalCount + '）</b>' +
+          '<p style="margin:3px 0 0;font-size:0.84rem;color:var(--muted)">' + escapeHtml(bonusDef.desc) + '</p></div>' +
+          '<button type="button" class="btn small ' + (status.bonusClaimed ? 'secondary' : status.bonusReady ? 'gold' : 'secondary') + '" data-daily-bonus="1" ' +
+          (status.bonusReady ? '' : 'disabled') + '>' +
+          (status.bonusClaimed ? '今日已領 ✓' : status.bonusReady ? '領取大禮包' : '完成全部解鎖') + '</button>';
+
+        const bonusBtn = bonusEl.querySelector('[data-daily-bonus="1"]');
+        if (bonusBtn) {
+          bonusBtn.addEventListener('click', () => {
+            MCS.Audio.unlock();
+            const res = MCS.Storage.claimDailyAllClearBonus();
+            if (res.ok) {
+              if (res.equipItem) {
+                MCS.Audio.playEvolve();
+                showToast('🎁 今日全勤！+' + res.coinsAdded + ' ♪＆獲得「' + D.getEquipDisplayName(res.equipItem) + '」！');
+              } else {
+                MCS.Audio.playChest();
+                showToast('🎁 今日全勤！獲得 +' + res.coinsAdded + ' 金音幣！');
+              }
+              renderAchievements();
+              refreshMenu();
+            }
+          });
+        }
+      }
     }
 
     // 技能合成表（已合成顯示配方、未合成顯示剪影）
@@ -2203,8 +2627,12 @@
         endlessBtn.classList.add('hidden');
       }
 
-      if (newlyClaimable.length > 0) {
-        $('res-ach-note').textContent = '🏆 解鎖了 ' + newlyClaimable.length + ' 項新成就！回主選單即可領取金音幣。';
+      const dailyClaimable = MCS.Storage.getDailyMissionStatus ? MCS.Storage.getDailyMissionStatus().claimableCount : 0;
+      const notes = [];
+      if (dailyClaimable > 0) notes.push('📅 有 ' + dailyClaimable + ' 項每日任務獎勵可領取！');
+      if (newlyClaimable.length > 0) notes.push('🏆 解鎖了 ' + newlyClaimable.length + ' 項新成就！');
+      if (notes.length > 0) {
+        $('res-ach-note').textContent = notes.join(' ') + ' 回主選單即可領取！';
         $('res-ach-note').classList.remove('hidden');
       } else {
         $('res-ach-note').classList.add('hidden');
@@ -2709,8 +3137,33 @@
         $('btn-gacha-100').addEventListener('click', () => doGacha(100));
       }
 
-      // 成就一鍵全領
+      // 每日任務＆成就切換與一鍵全領
+      if ($('ach-tabs')) {
+        $('ach-tabs').querySelectorAll('button[data-achtab]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            MCS.Audio.unlock();
+            MCS.Audio.playClick();
+            achTab = btn.dataset.achtab === 'ach' ? 'ach' : 'daily';
+            renderAchievements();
+          });
+        });
+      }
       $('btn-claim-all').addEventListener('click', () => {
+        if (achTab === 'daily') {
+          const res = MCS.Storage.claimAllDailyMissions();
+          if (res.totalCoins > 0) {
+            if (res.bonusResult && res.bonusResult.equipItem) {
+              MCS.Audio.playEvolve();
+              showToast('一次領取 +' + res.totalCoins + ' ♪＆「' + MCS.Data.getEquipDisplayName(res.bonusResult.equipItem) + '」！');
+            } else {
+              MCS.Audio.playChest();
+              showToast('一次領取每日獎勵 +' + res.totalCoins + ' 金音幣！');
+            }
+            renderAchievements();
+            refreshMenu();
+          }
+          return;
+        }
         const res = MCS.Storage.claimAllAchievements();
         if (res.total > 0) {
           MCS.Audio.playChest();

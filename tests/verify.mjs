@@ -1633,6 +1633,121 @@ test('搜尋引擎檢索就緒：robots.txt、sitemap.xml 與廣達鳴蟲關鍵�
   assert.ok(sitemap.includes('https://j336699885.github.io/mingchong-survivor/'), 'sitemap.xml 應宣告網站主網址');
 });
 
+test('每日任務系統：依日期穩定抽題、進度累計、領取獎勵、全勤大禮包與跨日自動重置', () => {
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js']);
+  const D = sb.MCS.Data;
+  const ST = sb.MCS.Storage;
+  ST.reset();
+
+  const day1 = new Date('2026-12-30T10:00:00');
+  const day2 = new Date('2026-12-31T08:00:00');
+  const m1a = D.getDailyMissions('2026-12-30');
+  const m1b = D.getDailyMissions('2026-12-30');
+  assert.equal(m1a.length, 4, '每日任務應有 4 項');
+  assert.deepEqual(m1a.map((m) => m.id), m1b.map((m) => m.id), '同一天應產生相同的 4 項任務');
+
+  // 模擬完成當天所有可能任務類型：試聽 2 隻、答題 2 題、抽卡 1 次、實戰 1 場（含 350 擊敗、Boss、進化、存活 200 秒、金音幣 80）
+  ST.markListened('cicada', day1);
+  ST.markListened('cricket', day1);
+  ST.answerQuiz('q1', D.QUIZZES[0].answer, { nowDate: day1 });
+  ST.answerQuiz('q2', D.QUIZZES[1].answer, { nowDate: day1 });
+  ST.get().coins = 500;
+  ST.rollGacha(1, () => 0.99);
+  ST.recordRunResult({
+    coins: 80,
+    kills: 350,
+    bossesDefeated: 1,
+    evolutions: 1,
+    time: 200,
+    victory: false,
+  }, day1);
+
+  const status1 = ST.getDailyMissionStatus(day1);
+  assert.equal(status1.dayKey, '2026-12-30');
+  assert.equal(status1.allDone, true, '今日 4 項任務應全數達成');
+  assert.equal(status1.bonusReady, true, '應解鎖今日全勤大禮包');
+
+  const invBefore = ST.get().equipmentInventory.length;
+  const coinsBefore = ST.get().coins;
+  const claimAllRes = ST.claimAllDailyMissions(day1, () => 0.5);
+  assert.equal(claimAllRes.claimedMissions.length, 4, '應一次領取 4 項每日任務');
+  assert.ok(claimAllRes.bonusResult && claimAllRes.bonusResult.ok, '應一併領取全勤大禮包');
+  assert.ok(claimAllRes.bonusResult.equipItem, '全勤大禮包應贈送 R 以上專屬裝備');
+  assert.equal(ST.get().equipmentInventory.length, invBefore + 1);
+  assert.ok(ST.get().coins > coinsBefore + 100);
+
+  // 同一天不可重複領取
+  const claimAgain = ST.claimAllDailyMissions(day1);
+  assert.equal(claimAgain.totalCoins, 0, '同一天已領取的每日任務不可重複給幣');
+
+  // 跨日應自動重置
+  const status2 = ST.getDailyMissionStatus(day2);
+  assert.equal(status2.dayKey, '2026-12-31');
+  assert.equal(status2.completedCount, 0, '跨日後每日任務進度應歸零');
+  assert.equal(status2.bonusClaimed, false, '跨日後全勤大禮包應重置');
+});
+
+test('圖鑑問答闖關獎勵：累計答題里程碑、初階與大師連戰闖關與防重複領取', () => {
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js']);
+  const D = sb.MCS.Data;
+  const ST = sb.MCS.Storage;
+  ST.reset();
+
+  const day1 = new Date('2026-12-30T14:00:00');
+  // 答對前 3 題，驗證第一階里程碑
+  for (let i = 0; i < 3; i++) {
+    ST.answerQuiz(D.QUIZZES[i].id, D.QUIZZES[i].answer, { nowDate: day1, skipDailyCount: true });
+  }
+  const ms1 = ST.getQuizMilestoneStatus();
+  assert.equal(ms1.answeredCount, 3);
+  assert.equal(ms1.claimableCount, 1);
+  const c1 = ST.claimQuizMilestone('qm_3');
+  assert.equal(c1.ok, true);
+  assert.equal(c1.coinsAdded, 40);
+  assert.equal(ST.claimQuizMilestone('qm_3').ok, false, '同一里程碑不可重複領取');
+
+  // 答滿 10 題，驗證全制霸里程碑贈送 SR 以上裝備
+  for (let i = 3; i < D.QUIZZES.length; i++) {
+    ST.answerQuiz(D.QUIZZES[i].id, D.QUIZZES[i].answer, { nowDate: day1, skipDailyCount: true });
+  }
+  const invBefore = ST.get().equipmentInventory.length;
+  const c10 = ST.claimQuizMilestone('qm_10', () => 0.5);
+  assert.equal(c10.ok, true);
+  assert.equal(c10.coinsAdded, 150);
+  assert.ok(c10.equipItem, '全制霸里程碑應贈送 SR 以上專屬裝備');
+  assert.ok(D.EQUIP_RARITY_MAP[c10.equipItem.rarity].rank >= 3, '裝備稀有度至少應為 SR');
+  assert.equal(ST.get().equipmentInventory.length, invBefore + 1);
+
+  // 未達標闖關不給過關獎勵
+  const failRes = ST.completeQuizChallenge('junior', 3, 5, { nowDate: day1 });
+  assert.equal(failRes.passed, false);
+  assert.equal(failRes.coinsAdded, 0);
+
+  // 初階闖關首次過關（首通 + 今日獎勵）
+  const juniorPass1 = ST.completeQuizChallenge('junior', 5, 5, { nowDate: day1 });
+  assert.equal(juniorPass1.passed, true);
+  assert.equal(juniorPass1.firstClear, true);
+  assert.equal(juniorPass1.dailyClear, true);
+  assert.equal(juniorPass1.coinsAdded, 80 + 60);
+
+  // 同日再過一次初階不再重複發首通與今日獎勵
+  const juniorPass2 = ST.completeQuizChallenge('junior', 5, 5, { nowDate: day1 });
+  assert.equal(juniorPass2.passed, true);
+  assert.equal(juniorPass2.coinsAdded, 0, '同日重複通關同一難度不應重複發幣');
+
+  // 大師闖關滿分 S 級（首通 + SSR以上裝備 + 今日獎勵 + 滿分加碼）
+  const invBeforeMaster = ST.get().equipmentInventory.length;
+  const masterPass = ST.completeQuizChallenge('master', 10, 10, { nowDate: day1, rngFn: () => 0.5 });
+  assert.equal(masterPass.passed, true);
+  assert.equal(masterPass.rank, 'S');
+  assert.equal(masterPass.firstClear, true);
+  assert.equal(masterPass.dailyClear, true);
+  assert.equal(masterPass.perfectBonus, true);
+  assert.equal(masterPass.coinsAdded, 120 + 120 + 60);
+  assert.ok(masterPass.equipItem && D.EQUIP_RARITY_MAP[masterPass.equipItem.rarity].rank >= 4, '大師首通應贈送 SSR 以上專屬裝備');
+  assert.equal(ST.get().equipmentInventory.length, invBeforeMaster + 1);
+});
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n結果：${results.length - failed.length}/${results.length} 通過`);
 if (failed.length > 0) process.exit(1);

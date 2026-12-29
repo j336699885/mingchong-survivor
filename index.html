@@ -132,7 +132,8 @@
         <div class="menu-grid">
           <button type="button" class="menu-tile" id="btn-open-bugdex">
             <b>🦗 鳴蟲夥伴＆圖鑑</b>
-            <small>發聲原理・蟲鳴試聽・氣溫計</small>
+            <small>發聲原理・蟲鳴試聽・問答闖關</small>
+            <span class="tile-badge hidden" id="bugdex-badge">0</span>
           </button>
           <button type="button" class="menu-tile" id="btn-open-upgrades">
             <b>✨ 樂團永久強化</b>
@@ -147,8 +148,8 @@
             <small>武具護甲強化與配裝（<span id="menu-vault-count">0</span> 件）</small>
           </button>
           <button type="button" class="menu-tile" id="btn-open-ach">
-            <b>🏆 任務成就</b>
-            <small>完成挑戰領金音幣</small>
+            <b>📅 每日任務＆成就</b>
+            <small>每日領音幣・永久成就挑戰</small>
             <span class="tile-badge hidden" id="ach-badge">0</span>
           </button>
           <button type="button" class="menu-tile" id="btn-open-recipes">
@@ -343,9 +344,11 @@
         <div id="wiki-topics" class="wiki-topics"></div>
         <div id="wiki-quiz-box" class="quiz-box">
           <div class="quiz-head">
-            <h3 style="margin:0">💡 鳴蟲知識大挑戰（答對首次獎勵 +20 ♪）</h3>
+            <h3 style="margin:0">💡 鳴蟲知識大挑戰（單題 +20 ♪・問答闖關贏專屬裝備！）</h3>
             <span class="coin-pill" id="wiki-quiz-progress">已答對 0 / 10</span>
           </div>
+          <div id="wiki-quiz-milestones" class="quiz-milestones"></div>
+          <div id="wiki-quiz-modes" class="quiz-modes"></div>
           <div id="wiki-quiz-nav" class="quiz-nav"></div>
           <div id="wiki-quiz-card" class="quiz-card"></div>
         </div>
@@ -442,18 +445,27 @@
     </div>
   </section>
 
-  <!-- ===== 任務成就 ===== -->
+  <!-- ===== 每日任務＆成就 ===== -->
   <section id="scr-achievements" class="modal hidden">
     <div class="modal-box">
       <div class="modal-head">
-        <h2>🏆 任務成就</h2>
+        <h2>📅 每日任務＆成就</h2>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <span class="coin-pill">♪ <span id="ach-coins">0</span></span>
           <button type="button" class="btn small gold" id="btn-claim-all">一鍵領取</button>
           <button type="button" class="btn small secondary" data-close="scr-achievements">返回</button>
         </div>
       </div>
-      <div class="ach-list" id="ach-list"></div>
+      <div id="ach-tabs" class="dex-tabs">
+        <button type="button" class="dex-tab active" data-achtab="daily">📅 每日任務 <span id="daily-tab-count" class="tab-pill hidden">0</span></button>
+        <button type="button" class="dex-tab" data-achtab="ach">🏆 永久成就 <span id="ach-tab-count" class="tab-pill hidden">0</span></button>
+      </div>
+      <div id="daily-panel" class="daily-panel">
+        <div id="daily-reset-note" class="daily-reset-note"></div>
+        <div class="ach-list" id="daily-list"></div>
+        <div id="daily-bonus-card" class="daily-bonus-card"></div>
+      </div>
+      <div class="ach-list hidden" id="ach-list"></div>
     </div>
   </section>
 

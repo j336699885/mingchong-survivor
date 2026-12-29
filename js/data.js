@@ -1543,6 +1543,54 @@
     { id: 'gacha_5', name: '扭蛋小幸運', desc: '在夏夜扭蛋屋扭滿 5 次', reward: 60, check: (s) => s.gachaPulls >= 5, progress: (s) => [Math.min(5, s.gachaPulls), 5] },
   ];
 
+  // 每日任務池（依日期穩定抽選 4 項：探索互動／熱身戰鬥／生存節奏／進階挑戰）
+  const DAILY_MISSIONS = [
+    // 槽位 0：探索互動
+    { id: 'd_listen_2', slot: 0, emoji: '🎧', name: '每日蟲鳴巡禮', desc: '今日在圖鑑或首頁試聽 2 種鳴蟲叫聲', stat: 'listenCount', target: 2, reward: 35 },
+    { id: 'd_quiz_2', slot: 0, emoji: '💡', name: '每日自然小考', desc: '今日在百科問答或闖關答對累計 2 題', stat: 'quizScore', target: 2, reward: 45 },
+    { id: 'd_gacha_1', slot: 0, emoji: '🎁', name: '夏夜手氣試試', desc: '今日在夏夜扭蛋屋進行 1 次抽卡', stat: 'gacha', target: 1, reward: 35 },
+    // 槽位 1：熱身戰鬥
+    { id: 'd_run_1', slot: 1, emoji: '🎵', name: '夏夜登場演奏', desc: '今日完成 1 場鳴蟲倖存者對戰', stat: 'runs', target: 1, reward: 40 },
+    { id: 'd_kills_120', slot: 1, emoji: '💥', name: '驅趕林間干擾者', desc: '今日累計擊敗 120 隻干擾者', stat: 'kills', target: 120, reward: 45 },
+    { id: 'd_coins_60', slot: 1, emoji: '♪', name: '音符收割手', desc: '今日對戰累計拾取 60 枚金音幣', stat: 'coinsEarned', target: 60, reward: 45 },
+    // 槽位 2：生存節奏
+    { id: 'd_survive_180', slot: 2, emoji: '⏱️', name: '三分鐘大合奏', desc: '今日單場存活至少 3 分鐘（180 秒）', stat: 'maxSurviveSec', target: 180, reward: 60 },
+    { id: 'd_kills_300', slot: 2, emoji: '🌊', name: '夏夜音浪清場', desc: '今日累計擊敗 300 隻干擾者', stat: 'kills', target: 300, reward: 65 },
+    // 槽位 3：進階挑戰
+    { id: 'd_boss_1', slot: 3, emoji: '🐝', name: '擊退巡邏頭目', desc: '今日擊敗至少 1 隻每分鐘 Boss', stat: 'bosses', target: 1, reward: 70 },
+    { id: 'd_evo_1', slot: 3, emoji: '🌟', name: '金色大合奏覺醒', desc: '今日在對戰中觸發 1 次金色進化', stat: 'evolutions', target: 1, reward: 75 },
+  ];
+
+  const DAILY_ALL_CLEAR_BONUS = {
+    coins: 100,
+    minEquipRarity: 'R',
+    fallbackCoins: 150,
+    name: '今日全勤大禮包',
+    desc: '完成並領取今日全部 4 項任務，額外獲得 +100 ♪ 與 1 件 R 以上隨機專屬裝備！',
+  };
+
+  function hashStringSeed(str) {
+    let h = 2166136261;
+    const s = String(str || '');
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function getDailyMissions(dayKey) {
+    const seed = hashStringSeed(dayKey || '2026-01-01');
+    const picked = [];
+    for (let slot = 0; slot < 4; slot++) {
+      const pool = DAILY_MISSIONS.filter((m) => m.slot === slot);
+      if (pool.length === 0) continue;
+      const idx = (seed + slot * 7 + Math.floor(seed / (slot + 3))) % pool.length;
+      picked.push(pool[idx]);
+    }
+    return picked;
+  }
+
   const GAME_MODES = [
     { id: 'normal', name: '夏夜音樂會', desc: '每分鐘 Boss・10 分鐘最終 BOSS 衝榜', hpMult: 1.0, dmgMult: 1.0, speedMult: 1.0, spawnRateMult: 1.0, extraBatch: 0, coinMult: 1.0, endless: true, hellMode: false },
     { id: 'hard', name: '狂想挑戰', desc: '敵人強化 1.4x・金音幣 1.5x', hpMult: 1.4, dmgMult: 1.25, speedMult: 1.08, spawnRateMult: 1.15, extraBatch: 0, coinMult: 1.5, endless: true, hellMode: false },
@@ -1722,6 +1770,42 @@
       answer: 2,
       reward: 20,
       explanation: '鳴蟲是環境健康的小指標！保持乾淨草地與樹木，用耳朵安靜聆聽就是最好的守護。',
+    },
+  ];
+
+  // 圖鑑問答累計答題里程碑獎勵
+  const QUIZ_MILESTONES = [
+    { id: 'qm_3', count: 3, emoji: '🥉', name: '初探鳴蟲聲學', desc: '圖鑑百科問答累計答對 3 題', coins: 40, equipRarity: null },
+    { id: 'qm_6', count: 6, emoji: '🥈', name: '小小昆蟲觀察家', desc: '圖鑑百科問答累計答對 6 題', coins: 80, equipRarity: null },
+    { id: 'qm_10', count: 10, emoji: '🥇', name: '鳴蟲知識全制霸', desc: '答對全部 10 題圖鑑知識問答', coins: 150, equipRarity: 'SR', fallbackCoins: 220 },
+  ];
+
+  // 圖鑑問答連戰闖關模式關卡設定
+  const QUIZ_CHALLENGE_TIERS = [
+    {
+      id: 'junior',
+      emoji: '🎯',
+      name: '初階鳴蟲闖關',
+      desc: '隨機 5 題連戰，答對 4 題以上過關',
+      questionCount: 5,
+      passScore: 4,
+      dailyCoins: 60,
+      firstClearCoins: 80,
+      firstClearRarity: null,
+      perfectBonusCoins: 0,
+    },
+    {
+      id: 'master',
+      emoji: '👑',
+      name: '大師生態全能戰',
+      desc: '全部 10 題隨機連戰，答對 8 題以上過關（滿分 S 級額外加碼）',
+      questionCount: 10,
+      passScore: 8,
+      dailyCoins: 120,
+      firstClearCoins: 120,
+      firstClearRarity: 'SSR',
+      firstClearFallbackCoins: 220,
+      perfectBonusCoins: 60,
     },
   ];
 
@@ -1915,12 +1999,16 @@
     EVENTS,
     META_UPGRADES,
     ACHIEVEMENTS,
+    DAILY_MISSIONS,
+    DAILY_ALL_CLEAR_BONUS,
     GAME_MODES,
     HELL_AMBUSH_EVENTS,
     EQUIP_SLOTS,
     EQUIP_RARITIES,
     ENCYCLOPEDIA_TOPICS,
     QUIZZES,
+    QUIZ_MILESTONES,
+    QUIZ_CHALLENGE_TIERS,
     INSECT_MAP,
     WEAPON_MAP,
     PASSIVE_MAP,
@@ -1945,6 +2033,7 @@
     MAX_PASSIVE_SLOTS: 5,
     VICTORY_TIME: 600,
     getWaveAt,
+    getDailyMissions,
     getXpRequired,
     getMetaUpgradeCost,
     getEquipEnhanceCost,
