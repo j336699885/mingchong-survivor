@@ -1628,7 +1628,7 @@ test('搜尋引擎檢索就緒：robots.txt、sitemap.xml 與廣達鳴蟲關鍵�
   const sitemap = fs.readFileSync(path.join(ROOT, 'sitemap.xml'), 'utf8');
   assert.ok(html.includes('rel="canonical"'), '應包含 canonical 連結');
   assert.ok(html.includes('application/ld+json'), '應包含 Schema.org JSON-LD 結構化資料');
-  assert.ok(html.includes('廣達') && html.includes('鳴蟲'), '標題與靜態內文應包含廣達與鳴蟲關鍵字');
+  assert.ok(html.includes('廣達') && html.includes('鳴蟲') && html.includes('平和國小設計製作'), '標題與靜態內文應包含廣達、鳴蟲與平和國小設計製作關鍵字');
   assert.ok(robots.includes('Allow: /') && robots.includes('sitemap.xml'), 'robots.txt 應允許搜尋檢索並指向 sitemap');
   assert.ok(sitemap.includes('https://j336699885.github.io/mingchong-survivor/'), 'sitemap.xml 應宣告網站主網址');
 });
