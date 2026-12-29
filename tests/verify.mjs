@@ -776,12 +776,14 @@ await testAsync('雙裝置同帳號即時同步、序列化寫入佇列與避免
   assert.equal(cloudSaves.get('50102').coins, 520, '既有本機進度應主動補上傳至雲端');
 });
 
-test('地獄衝榜難度：開局高壓、滿強化＋全傳說裝遠超無強化角色', () => {
+test('已移除極限衝榜並改名熾焰交響曲：開局高壓、滿強化＋全傳說裝遠超無強化角色', () => {
   const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/engine.js']);
   const D = sb.MCS.Data;
   const S = sb.MCS.Storage;
+  assert.equal(D.MODE_MAP.endless, undefined, '應已取消極限衝榜 (endless) 模式');
+  assert.equal(D.GAME_MODES.length, 3, '應保留 3 個難度模式');
   const hell = D.MODE_MAP.hell;
-  assert.ok(hell && hell.hellMode, '應包含 hell 地獄衝榜模式');
+  assert.ok(hell && hell.hellMode && hell.name.includes('熾焰交響曲'), '應包含改名後的熾焰交響曲模式');
   assert.ok(hell.hpMult >= 3 && hell.dmgMult >= 2.5 && hell.speedMult > 1.2 && hell.coinMult >= 2);
 
   // 無強化角色
@@ -845,9 +847,9 @@ test('地獄衝榜難度：開局高壓、滿強化＋全傳說裝遠超無強�
     engMax.step(dt);
     if (stMax.ended) break;
   }
-  assert.equal(stMax.ended, false, '滿強化＋全 +10 UR 專屬裝備角色應能挺過地獄衝榜前兩分鐘');
+  assert.equal(stMax.ended, false, '滿強化＋全 +10 UR 專屬裝備角色應能挺過熾焰交響曲前兩分鐘');
   assert.ok(stMax.elapsed >= 119.5, `應推進至 120 秒，目前 ${stMax.elapsed}`);
-  assert.ok(maxedEvents.some((t) => t.includes('地獄突襲')), '應觸發地獄突襲事件');
+  assert.ok(maxedEvents.some((t) => t.includes('熾焰突襲')), '應觸發熾焰突襲事件');
 });
 
 test('7 部位專屬冠名裝備、5 稀有度、+10 10倍數強化與收藏庫排序', () => {

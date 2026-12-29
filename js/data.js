@@ -1546,14 +1546,13 @@
   const GAME_MODES = [
     { id: 'normal', name: '夏夜音樂會', desc: '每分鐘 Boss・10 分鐘最終 BOSS 衝榜', hpMult: 1.0, dmgMult: 1.0, speedMult: 1.0, spawnRateMult: 1.0, extraBatch: 0, coinMult: 1.0, endless: true, hellMode: false },
     { id: 'hard', name: '狂想挑戰', desc: '敵人強化 1.4x・金音幣 1.5x', hpMult: 1.4, dmgMult: 1.25, speedMult: 1.08, spawnRateMult: 1.15, extraBatch: 0, coinMult: 1.5, endless: true, hellMode: false },
-    { id: 'endless', name: '極限衝榜', desc: '敵人加速成長・金音幣 1.2x', hpMult: 1.15, dmgMult: 1.1, speedMult: 1.04, spawnRateMult: 1.08, extraBatch: 0, coinMult: 1.2, endless: true, hellMode: false },
-    { id: 'hell', name: '🔥 地獄衝榜', desc: '開局地獄高壓・限滿強化挑戰・金音幣 2.5x', hpMult: 3.4, dmgMult: 2.8, speedMult: 1.32, spawnRateMult: 1.75, extraBatch: 2, coinMult: 2.5, endless: true, hellMode: true },
+    { id: 'hell', name: '🔥 熾焰交響曲', desc: '開局極限高壓・滿裝強者試煉・金音幣 2.5x', hpMult: 3.4, dmgMult: 2.8, speedMult: 1.32, spawnRateMult: 1.75, extraBatch: 2, coinMult: 2.5, endless: true, hellMode: true },
   ];
 
-  // 地獄衝榜開局額外突襲事件
+  // 熾焰交響曲開局額外突襲事件
   const HELL_AMBUSH_EVENTS = [
-    { time: 20, type: 'elite', enemy: 'mantis', count: 2, title: '🔥 地獄突襲：雙菁英螳螂圍攻！' },
-    { time: 90, type: 'elite', enemy: 'beetle', count: 2, title: '🔥 地獄突襲：雙鐵甲菁英獨角仙！' },
+    { time: 20, type: 'elite', enemy: 'mantis', count: 2, title: '🔥 熾焰突襲：雙菁英螳螂圍攻！' },
+    { time: 90, type: 'elite', enemy: 'beetle', count: 2, title: '🔥 熾焰突襲：雙鐵甲菁英獨角仙！' },
   ];
 
   // 7 部位專屬冠名裝備（每隻角色不共用）
