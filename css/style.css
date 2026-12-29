@@ -2749,6 +2749,17 @@ img.sil-icon {
   letter-spacing: 0.04em;
 }
 
+.site-credit a {
+  color: #ffd166;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.seo-about-body a {
+  color: var(--teal);
+  text-decoration: underline;
+}
+
 /* 手機與直向自適應 */
 @media (max-width: 820px) {
   .menu-layout,
