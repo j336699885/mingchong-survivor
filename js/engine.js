@@ -530,6 +530,7 @@
         for (let i = 0; i < st.count; i++) {
           state.rings.push({
             weaponId: w.id,
+            evolved: Boolean(w.evolved),
             x: p.x,
             y: p.y,
             r: 12,
@@ -555,10 +556,12 @@
           state.projectiles.push({
             kind: 'note',
             weaponId: w.id,
+            evolved: Boolean(w.evolved),
             x: p.x,
             y: p.y,
             vx: Math.cos(ang) * st.speed,
             vy: Math.sin(ang) * st.speed,
+            ang,
             r: (w.evolved ? 13 : 10) * area,
             dmg: st.dmg,
             pierce: st.pierce,
@@ -577,6 +580,7 @@
           state.projectiles.push({
             kind: 'boomerang',
             weaponId: w.id,
+            evolved: Boolean(w.evolved),
             x: p.x,
             y: p.y,
             startX: p.x,
@@ -609,6 +613,7 @@
           }
           state.meteors.push({
             weaponId: w.id,
+            evolved: Boolean(w.evolved),
             x: tx,
             y: ty,
             r: st.radius * area,
@@ -625,6 +630,7 @@
           const d = 70 + Math.random() * 140;
           state.tornadoes.push({
             weaponId: w.id,
+            evolved: Boolean(w.evolved),
             x: p.x + Math.cos(a) * d,
             y: p.y + Math.sin(a) * d,
             vx: Math.cos(a) * 55,
@@ -644,6 +650,7 @@
           const range = st.range * area;
           state.slashes.push({
             weaponId: w.id,
+            evolved: Boolean(w.evolved),
             x: p.x,
             y: p.y,
             ang,
@@ -683,6 +690,7 @@
           state.projectiles.push({
             kind: 'fist',
             weaponId: w.id,
+            evolved: Boolean(w.evolved),
             x: p.x,
             y: p.y,
             vx: Math.cos(ang) * st.speed,
@@ -715,6 +723,7 @@
           state.zones.push({
             kind: zoneKind,
             weaponId: w.id,
+            evolved: Boolean(w.evolved),
             x: tx,
             y: ty,
             r: st.radius * area,
@@ -757,8 +766,9 @@
           }
           state.lightnings.push({
             points,
-            life: 0.24,
-            maxLife: 0.24,
+            evolved: Boolean(w.evolved),
+            life: 0.28,
+            maxLife: 0.28,
             color: w.evolved ? '#fde047' : def.color,
           });
         }
@@ -775,6 +785,7 @@
           state.projectiles.push({
             kind: 'kunai',
             weaponId: w.id,
+            evolved: Boolean(w.evolved),
             x: p.x,
             y: p.y,
             vx: Math.cos(ang) * st.speed,
@@ -792,6 +803,7 @@
         for (let i = 0; i < st.count; i++) {
           state.kicks.push({
             weaponId: w.id,
+            evolved: Boolean(w.evolved),
             r: st.radius * area * (1 + i * 0.16),
             dmg: st.dmg,
             knock: st.knock,
@@ -1909,67 +1921,131 @@
 
       // 持續地形領域（麻辣火海／紅豆冰霧）
       for (const z of state.zones) {
-        const alpha = clamp(z.life / z.maxLife, 0.2, 0.9);
-        ctx.save();
-        ctx.globalAlpha = alpha * 0.55;
-        ctx.fillStyle = z.kind === 'fire' ? '#ff6b35' : '#72efdd';
-        ctx.beginPath();
-        ctx.arc(z.x + ox, z.y + oy, z.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = alpha * 0.88;
-        ctx.strokeStyle = z.color;
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(z.x + ox, z.y + oy, z.r * (0.92 + Math.sin(t * 7) * 0.05), 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
+        const alpha = clamp(z.life / z.maxLife, 0.22, 0.92);
+        const pulse = 1 + Math.sin(t * 5.5 + z.x * 0.02) * 0.04;
+        const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
+          ctx,
+          z.kind === 'fire' ? 'fire_zone' : 'frost_zone',
+          z.x + ox,
+          z.y + oy,
+          z.r * 2.18 * pulse,
+          z.r * 2.18 * pulse,
+          { rot: t * (z.kind === 'fire' ? 1.2 : -0.95), alpha: alpha * 0.86, evolved: z.evolved }
+        );
+        if (!drawn) {
+          ctx.save();
+          ctx.globalAlpha = alpha * 0.55;
+          ctx.fillStyle = z.kind === 'fire' ? '#ff6b35' : '#72efdd';
+          ctx.beginPath();
+          ctx.arc(z.x + ox, z.y + oy, z.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = alpha * 0.88;
+          ctx.strokeStyle = z.color;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(z.x + ox, z.y + oy, z.r * (0.92 + Math.sin(t * 7) * 0.05), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
       // 竹蟬旋風
       for (const tn of state.tornadoes) {
-        ctx.save();
-        ctx.translate(tn.x + ox, tn.y + oy);
-        ctx.rotate(t * 11);
-        ctx.strokeStyle = tn.color;
-        ctx.lineWidth = 4;
-        for (let k = 0; k < 3; k++) {
-          ctx.beginPath();
-          ctx.arc(0, 0, tn.r * (0.45 + k * 0.25), k * 1.4, k * 1.4 + Math.PI * 1.3);
-          ctx.stroke();
+        const alpha = clamp(tn.life / 1.2, 0.35, 0.95);
+        const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
+          ctx,
+          'cyclone_tornado',
+          tn.x + ox,
+          tn.y + oy,
+          tn.r * 2.25,
+          tn.r * 2.25,
+          { rot: t * 9.5, alpha, evolved: tn.evolved }
+        );
+        if (!drawn) {
+          ctx.save();
+          ctx.translate(tn.x + ox, tn.y + oy);
+          ctx.rotate(t * 11);
+          ctx.strokeStyle = tn.color;
+          ctx.lineWidth = 4;
+          for (let k = 0; k < 3; k++) {
+            ctx.beginPath();
+            ctx.arc(0, 0, tn.r * (0.45 + k * 0.25), k * 1.4, k * 1.4 + Math.PI * 1.3);
+            ctx.stroke();
+          }
+          ctx.restore();
         }
-        ctx.restore();
       }
 
-      // 聲波環
+      // 聲波環／地裂大鼓衝擊波
       for (const rg of state.rings) {
         if (rg.delay > 0) continue;
-        const alpha = clamp(1 - rg.r / rg.maxR, 0.15, 0.95);
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.strokeStyle = rg.color;
-        ctx.lineWidth = rg.thick;
-        ctx.beginPath();
-        ctx.arc(rg.x + ox, rg.y + oy, rg.r, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
+        const alpha = clamp(1 - rg.r / rg.maxR, 0.12, 0.94);
+        const vfxKey = rg.weaponId === 'earth_drum' ? 'earth_quake' : 'sonic_wave';
+        const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
+          ctx,
+          vfxKey,
+          rg.x + ox,
+          rg.y + oy,
+          rg.r * 2.18,
+          rg.r * 2.18,
+          { rot: rg.weaponId === 'earth_drum' ? rg.r * 0.004 : -rg.r * 0.01, alpha, evolved: rg.evolved }
+        );
+        if (!drawn) {
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.strokeStyle = rg.color;
+          ctx.lineWidth = rg.thick;
+          ctx.beginPath();
+          ctx.arc(rg.x + ox, rg.y + oy, rg.r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        } else if (rg.evolved) {
+          ctx.save();
+          ctx.globalAlpha = alpha * 0.55;
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.arc(rg.x + ox, rg.y + oy, rg.r * 0.96, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
-      // 鈴蟲星光落提示與光柱
+      // 鈴蟲星光落提示與隕星光柱
       for (const m of state.meteors) {
         const prog = 1 - m.timer / m.maxTimer;
         ctx.save();
-        ctx.strokeStyle = m.color;
-        ctx.fillStyle = 'rgba(255, 198, 255, 0.16)';
+        ctx.strokeStyle = m.evolved ? '#fde047' : m.color;
+        ctx.fillStyle = m.evolved ? 'rgba(253, 224, 71, 0.18)' : 'rgba(255, 198, 255, 0.16)';
         ctx.lineWidth = 2.5;
+        ctx.setLineDash([7, 5]);
         ctx.beginPath();
-        ctx.arc(m.x + ox, m.y + oy, m.r, 0, Math.PI * 2);
+        ctx.arc(m.x + ox, m.y + oy, m.r * (0.4 + prog * 0.6), 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = m.color;
-        ctx.beginPath();
-        ctx.arc(m.x + ox, m.y + oy - (1 - prog) * 260, 12 + prog * 6, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.setLineDash([]);
         ctx.restore();
+
+        const starX = m.x + ox + (1 - prog) * 45;
+        const starY = m.y + oy - (1 - prog) * 260;
+        const starSize = 68 + prog * 44;
+        const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
+          ctx,
+          'meteor_star',
+          starX,
+          starY,
+          starSize,
+          starSize,
+          { rot: -0.35 + prog * 0.4, alpha: 0.95, evolved: m.evolved }
+        );
+        if (!drawn) {
+          ctx.save();
+          ctx.fillStyle = m.color;
+          ctx.beginPath();
+          ctx.arc(m.x + ox, starY, 12 + prog * 6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
       }
 
       // 敵人（統一放大 20%）
@@ -1993,21 +2069,43 @@
         const def = MCS.Data.WEAPON_MAP.firefly_orbit;
         const st = orbW.evolved ? def.evolution.stats : def.stats[orbW.level - 1];
         const rad = st.radius * state.stats.area;
+        ctx.save();
+        ctx.strokeStyle = orbW.evolved ? 'rgba(254, 240, 138, 0.28)' : 'rgba(255, 224, 102, 0.16)';
+        ctx.lineWidth = orbW.evolved ? 2.5 : 1.5;
+        ctx.setLineDash([8, 10]);
+        ctx.beginPath();
+        ctx.arc(state.player.x + ox, state.player.y + oy, rad, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
         for (let i = 0; i < st.count; i++) {
           const a = state.player.orbitAngle + (Math.PI * 2 * i) / st.count;
           const sx = state.player.x + Math.cos(a) * rad + ox;
           const sy = state.player.y + Math.sin(a) * rad + oy;
-          ctx.fillStyle = orbW.evolved ? 'rgba(255, 243, 160, 0.45)' : 'rgba(255, 224, 102, 0.35)';
-          ctx.beginPath();
-          ctx.arc(sx, sy, st.orbSize * 1.45, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = orbW.evolved ? '#fff3a0' : '#ffe066';
-          ctx.strokeStyle = '#173b2e';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(sx, sy, st.orbSize * 0.72, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+          const orbSz = st.orbSize * (orbW.evolved ? 3.2 : 2.6);
+          const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
+            ctx,
+            orbW.evolved ? 'firefly_orb_evo' : 'firefly_orb',
+            sx,
+            sy,
+            orbSz,
+            orbSz,
+            { rot: Math.sin(t * 6 + i) * 0.18, evolved: orbW.evolved }
+          );
+          if (!drawn) {
+            ctx.fillStyle = orbW.evolved ? 'rgba(255, 243, 160, 0.45)' : 'rgba(255, 224, 102, 0.35)';
+            ctx.beginPath();
+            ctx.arc(sx, sy, st.orbSize * 1.45, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = orbW.evolved ? '#fff3a0' : '#ffe066';
+            ctx.strokeStyle = '#173b2e';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(sx, sy, st.orbSize * 0.72, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
         }
       }
 
@@ -2025,48 +2123,75 @@
       ctx.fillStyle = hpRatio > 0.35 ? '#63d471' : '#ff6b6b';
       ctx.fillRect(px - bw / 2 + 1, py + 26, (bw - 2) * hpRatio, 5);
 
-      // 揮砍月牙
+      // 揮砍月牙（大顎雙月斬／雙月金斬）
       for (const sl of state.slashes) {
-        const alpha = sl.life / sl.maxLife;
-        ctx.save();
-        ctx.translate(sl.x + ox, sl.y + oy);
-        ctx.rotate(sl.ang);
-        ctx.globalAlpha = alpha;
-        ctx.strokeStyle = sl.color;
-        ctx.lineWidth = 14 * alpha + 4;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.arc(0, 0, sl.range * 0.85, -sl.arc * 0.45, sl.arc * 0.45);
-        ctx.stroke();
-        ctx.restore();
+        const alpha = clamp(sl.life / sl.maxLife, 0, 1);
+        const expand = 1 + (1 - alpha) * 0.2;
+        const slashW = sl.range * 1.35 * expand;
+        const slashH = sl.range * 1.55 * expand;
+        const cxSlash = sl.x + ox + Math.cos(sl.ang) * sl.range * 0.48;
+        const cySlash = sl.y + oy + Math.sin(sl.ang) * sl.range * 0.48;
+        const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
+          ctx,
+          'slash_crescent',
+          cxSlash,
+          cySlash,
+          slashW * 0.72,
+          slashH,
+          { rot: sl.ang, alpha, evolved: sl.evolved }
+        );
+        if (!drawn) {
+          ctx.save();
+          ctx.translate(sl.x + ox, sl.y + oy);
+          ctx.rotate(sl.ang);
+          ctx.globalAlpha = alpha;
+          ctx.strokeStyle = sl.color;
+          ctx.lineWidth = 14 * alpha + 4;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(0, 0, sl.range * 0.85, -sl.arc * 0.45, sl.arc * 0.45);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
       // 旋風連環腿氣勁
       for (const k of state.kicks) {
-        const alpha = clamp(k.life / k.maxLife, 0.15, 0.9);
-        ctx.save();
-        ctx.translate(px, py);
-        ctx.rotate(k.rot);
-        ctx.globalAlpha = alpha;
-        ctx.strokeStyle = k.color;
-        ctx.lineWidth = 8;
-        ctx.lineCap = 'round';
-        for (let a = 0; a < 3; a++) {
-          ctx.beginPath();
-          ctx.arc(0, 0, k.r * 0.9, a * 2.1, a * 2.1 + 1.35);
-          ctx.stroke();
+        const alpha = clamp(k.life / k.maxLife, 0.15, 0.92);
+        const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
+          ctx,
+          'whirlwind_arc',
+          px,
+          py,
+          k.r * 2.25,
+          k.r * 2.25,
+          { rot: k.rot, alpha, evolved: k.evolved }
+        );
+        if (!drawn) {
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(k.rot);
+          ctx.globalAlpha = alpha;
+          ctx.strokeStyle = k.color;
+          ctx.lineWidth = 8;
+          ctx.lineCap = 'round';
+          for (let a = 0; a < 3; a++) {
+            ctx.beginPath();
+            ctx.arc(0, 0, k.r * 0.9, a * 2.1, a * 2.1 + 1.35);
+            ctx.stroke();
+          }
+          ctx.restore();
         }
-        ctx.restore();
       }
 
-      // 紫電閃電鏈
+      // 紫電閃電鏈（多層電光主脈＋落雷星爆節點）
       for (const lt of state.lightnings) {
         if (!lt.points || lt.points.length < 2) continue;
         const alpha = clamp(lt.life / lt.maxLife, 0, 1);
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.strokeStyle = lt.color;
-        ctx.lineWidth = 6 * alpha + 2;
+        ctx.strokeStyle = lt.evolved ? 'rgba(253, 224, 71, 0.45)' : 'rgba(199, 125, 255, 0.42)';
+        ctx.lineWidth = (lt.evolved ? 14 : 11) * alpha + 3;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.beginPath();
@@ -2074,73 +2199,113 @@
         for (let i = 1; i < lt.points.length; i++) {
           const prev = lt.points[i - 1];
           const curr = lt.points[i];
-          const mx = (prev.x + curr.x) / 2 + (Math.random() - 0.5) * 18;
-          const my = (prev.y + curr.y) / 2 + (Math.random() - 0.5) * 18;
+          const mx = (prev.x + curr.x) / 2 + (Math.random() - 0.5) * 20;
+          const my = (prev.y + curr.y) / 2 + (Math.random() - 0.5) * 20;
           ctx.lineTo(mx + ox, my + oy);
           ctx.lineTo(curr.x + ox, curr.y + oy);
         }
         ctx.stroke();
+        ctx.strokeStyle = lt.color;
+        ctx.lineWidth = 5 * alpha + 1.5;
+        ctx.stroke();
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2.5 * alpha;
+        ctx.lineWidth = 2.2 * alpha;
         ctx.stroke();
         ctx.restore();
+
+        if (SP.drawVfxSprite) {
+          const burstSz = (lt.evolved ? 54 : 42) * (0.65 + alpha * 0.45);
+          for (let i = 1; i < lt.points.length; i++) {
+            SP.drawVfxSprite(ctx, 'lightning_burst', lt.points[i].x + ox, lt.points[i].y + oy, burstSz, burstSz, {
+              rot: t * 4 + i,
+              alpha: alpha * 0.9,
+              evolved: lt.evolved,
+            });
+          }
+        }
       }
 
-      // 我方投射物
+      // 我方投射物（音符彈、旋葉飛鏢、鋼鐵拳風、影刃苦無）
       for (const pr of state.projectiles) {
-        ctx.save();
-        ctx.translate(pr.x + ox, pr.y + oy);
+        const sx = pr.x + ox;
+        const sy = pr.y + oy;
         if (pr.kind === 'note') {
-          ctx.fillStyle = pr.color;
-          ctx.strokeStyle = '#173b2e';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(0, 0, pr.r * 0.8, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#173b2e';
-          ctx.font = 'bold 13px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('♪', 0, 0.5);
+          const ang = pr.ang !== undefined ? pr.ang : Math.atan2(pr.vy || 0, pr.vx || 1);
+          const sz = pr.r * 3.8;
+          if (!SP.drawVfxSprite || !SP.drawVfxSprite(ctx, 'note_projectile', sx, sy, sz * 1.25, sz, { rot: ang, evolved: pr.evolved })) {
+            ctx.save();
+            ctx.translate(sx, sy);
+            ctx.fillStyle = pr.color;
+            ctx.strokeStyle = '#173b2e';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, 0, pr.r * 0.8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#173b2e';
+            ctx.font = 'bold 13px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('♪', 0, 0.5);
+            ctx.restore();
+          }
         } else if (pr.kind === 'fist') {
-          ctx.rotate(pr.ang || 0);
-          ctx.fillStyle = pr.color;
-          ctx.strokeStyle = '#173b2e';
-          ctx.lineWidth = 2.4;
-          ctx.beginPath();
-          ctx.arc(0, 0, pr.r * 0.82, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#fff3a0';
-          ctx.font = 'bold ' + Math.round(pr.r * 0.95) + 'px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('👊', 0, 1);
+          const ang = pr.ang || 0;
+          const sz = pr.r * 3.5;
+          if (!SP.drawVfxSprite || !SP.drawVfxSprite(ctx, 'fist_blast', sx, sy, sz * 1.35, sz, { rot: ang, evolved: pr.evolved })) {
+            ctx.save();
+            ctx.translate(sx, sy);
+            ctx.rotate(ang);
+            ctx.fillStyle = pr.color;
+            ctx.strokeStyle = '#173b2e';
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.arc(0, 0, pr.r * 0.82, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#fff3a0';
+            ctx.font = 'bold ' + Math.round(pr.r * 0.95) + 'px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('👊', 0, 1);
+            ctx.restore();
+          }
         } else if (pr.kind === 'kunai') {
-          ctx.rotate(pr.ang || 0);
-          ctx.fillStyle = pr.color;
-          ctx.strokeStyle = '#173b2e';
-          ctx.lineWidth = 1.8;
-          ctx.beginPath();
-          ctx.moveTo(pr.r * 1.25, 0);
-          ctx.lineTo(-pr.r * 0.7, -pr.r * 0.42);
-          ctx.lineTo(-pr.r * 0.35, 0);
-          ctx.lineTo(-pr.r * 0.7, pr.r * 0.42);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
+          const ang = pr.ang || 0;
+          const sz = pr.r * 3.6;
+          if (!SP.drawVfxSprite || !SP.drawVfxSprite(ctx, 'kunai_streak', sx, sy, sz * 1.35, sz, { rot: ang, evolved: pr.evolved })) {
+            ctx.save();
+            ctx.translate(sx, sy);
+            ctx.rotate(ang);
+            ctx.fillStyle = pr.color;
+            ctx.strokeStyle = '#173b2e';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(pr.r * 1.25, 0);
+            ctx.lineTo(-pr.r * 0.7, -pr.r * 0.42);
+            ctx.lineTo(-pr.r * 0.35, 0);
+            ctx.lineTo(-pr.r * 0.7, pr.r * 0.42);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
         } else {
-          ctx.rotate(pr.rot);
-          ctx.fillStyle = pr.color;
-          ctx.strokeStyle = '#173b2e';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.ellipse(0, 0, pr.r, pr.r * 0.45, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+          const sz = pr.r * 2.7;
+          if (!SP.drawVfxSprite || !SP.drawVfxSprite(ctx, 'leaf_blade', sx, sy, sz, sz, { rot: pr.rot, evolved: pr.evolved })) {
+            ctx.save();
+            ctx.translate(sx, sy);
+            ctx.rotate(pr.rot);
+            ctx.fillStyle = pr.color;
+            ctx.strokeStyle = '#173b2e';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, pr.r, pr.r * 0.45, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
         }
-        ctx.restore();
       }
 
       // 敵方彈幕

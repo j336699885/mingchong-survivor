@@ -76,6 +76,23 @@
     chest: 'assets/icons/props/chest.png',
     lantern: 'assets/icons/props/lantern.png',
   };
+  const VFX_SRCS = {
+    slash_crescent: 'assets/icons/vfx/slash_crescent.png',
+    sonic_wave: 'assets/icons/vfx/sonic_wave.png',
+    earth_quake: 'assets/icons/vfx/earth_quake.png',
+    cyclone_tornado: 'assets/icons/vfx/cyclone_tornado.png',
+    fire_zone: 'assets/icons/vfx/fire_zone.png',
+    frost_zone: 'assets/icons/vfx/frost_zone.png',
+    meteor_star: 'assets/icons/vfx/meteor_star.png',
+    whirlwind_arc: 'assets/icons/vfx/whirlwind_arc.png',
+    note_projectile: 'assets/icons/vfx/note_projectile.png',
+    leaf_blade: 'assets/icons/vfx/leaf_blade.png',
+    fist_blast: 'assets/icons/vfx/fist_blast.png',
+    kunai_streak: 'assets/icons/vfx/kunai_streak.png',
+    firefly_orb: 'assets/icons/weapons/firefly_orbit.png',
+    firefly_orb_evo: 'assets/icons/evos/evo_firefly_orbit.png',
+    lightning_burst: 'assets/icons/evos/evo_purple_lightning.png',
+  };
   const ICON_IMG_CACHE = Object.create(null);
 
   function getCachedImage(src) {
@@ -90,9 +107,10 @@
     return img;
   }
 
-  // 在瀏覽器啟動時預載道具與角色立繪，減少初次顯示延遲
+  // 在瀏覽器啟動時預載道具、戰鬥特效與角色立繪，減少初次顯示延遲
   if (typeof Image !== 'undefined') {
     Object.values(PROP_ICON_SRCS).forEach(getCachedImage);
+    Object.values(VFX_SRCS).forEach(getCachedImage);
     NANO_CHAR_IDS.forEach((id) => getCachedImage('assets/icons/chars/' + id + '.png'));
   }
 
@@ -2172,12 +2190,43 @@
     return false;
   }
 
+  // 戰鬥招式特效圖層繪製（使用 Nano Banana 去背 VFX PNG，未載入時回傳 false 由向量備援）
+  function drawVfxSprite(ctx, key, x, y, w, h, opts) {
+    const src = VFX_SRCS[key];
+    const img = src ? getCachedImage(src) : null;
+    if (!img || !img.complete || img.naturalWidth <= 0) return false;
+    const o = opts || {};
+    ctx.save();
+    ctx.translate(x, y);
+    if (o.rot) ctx.rotate(o.rot);
+    if (o.alpha !== undefined) ctx.globalAlpha = o.alpha;
+    if (o.evolved) {
+      const rGlow = Math.max(w, h) * 0.48;
+      const g = ctx.createRadialGradient(0, 0, rGlow * 0.15, 0, 0, rGlow);
+      g.addColorStop(0, 'rgba(255, 232, 118, 0.36)');
+      g.addColorStop(1, 'rgba(255, 209, 102, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, rGlow, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.drawImage(img, -w / 2, -h / 2, w, h);
+    ctx.restore();
+    return true;
+  }
+
+  function getVfxUrl(key) {
+    return VFX_SRCS[key] || '';
+  }
+
   MCS.Sprites = {
     drawInsect,
     drawCharacterPortrait,
     drawEnemy,
     drawBackground,
     drawProp,
+    drawVfxSprite,
+    getVfxUrl,
     getEquipmentSvg,
     getWeaponIconUrl,
     getPassiveIconUrl,

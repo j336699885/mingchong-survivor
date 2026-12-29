@@ -1454,6 +1454,47 @@ test('簡報式遊玩介紹導覽（首次自動彈出、主選單與暫停頁�
   assert.ok(mainJs.includes('shouldShowFirstVisitGuide'), 'main.js 應於初次進入時顯示導覽');
 });
 
+test('Nano Banana 戰鬥招式特效貼圖與全武器進化渲染無例外', () => {
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/sprites.js', 'js/engine.js']);
+  const D = sb.MCS.Data;
+  const SP = sb.MCS.Sprites;
+  const vfxKeys = [
+    'slash_crescent', 'sonic_wave', 'earth_quake', 'cyclone_tornado',
+    'fire_zone', 'frost_zone', 'meteor_star', 'whirlwind_arc',
+    'note_projectile', 'leaf_blade', 'fist_blast', 'kunai_streak',
+    'firefly_orb', 'firefly_orb_evo', 'lightning_burst',
+  ];
+  for (const k of vfxKeys) {
+    const rel = SP.getVfxUrl(k);
+    assert.ok(rel && fs.existsSync(path.join(ROOT, rel)), '缺少特效圖檔：' + rel);
+  }
+
+  const noop = () => {};
+  const mockCtx = new Proxy(
+    {
+      createRadialGradient: () => ({ addColorStop: noop }),
+      createLinearGradient: () => ({ addColorStop: noop }),
+      measureText: () => ({ width: 20 }),
+    },
+    { get: (t, p) => (p in t ? t[p] : noop), set: () => true }
+  );
+  const mockCanvas = { width: 960, height: 600, style: {}, getContext: () => mockCtx, addEventListener() {} };
+  sb.innerWidth = 960;
+  sb.innerHeight = 600;
+  sb.devicePixelRatio = 1;
+  const eng = sb.MCS.Engine.createEngine({ canvas: mockCanvas });
+  eng.startRun('cicada', 'normal');
+  const st = eng.getState();
+  st.weapons = D.WEAPONS.map((w) => ({ id: w.id, level: 5, evolved: true, timer: 0.01 }));
+  st.enemies.push({
+    uid: 999, id: 'ant', x: 60, y: 20, radius: 14, hp: 5000, maxHp: 5000,
+    speed: 40, dmg: 10, facing: 1, phase: 0, hitFlash: 0, slowTimer: 0, knockResist: 0,
+  });
+  eng.step(0.05);
+  eng.render();
+  assert.ok(st.projectiles.length + st.rings.length + st.slashes.length + st.zones.length + st.lightnings.length + st.kicks.length + st.meteors.length + st.tornadoes.length > 0, '應產生多種進化招式特效物件');
+});
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n結果：${results.length - failed.length}/${results.length} 通過`);
 if (failed.length > 0) process.exit(1);
