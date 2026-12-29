@@ -140,6 +140,8 @@
   let cachedBgPattern = null;
   let cachedBgPatternImg = null;
   const ICON_IMG_CACHE = Object.create(null);
+  const BAKED_CANVAS_CACHE = Object.create(null);
+  const GLOW_SPRITE_CACHE = Object.create(null);
 
   function getCachedImage(src) {
     if (!src || typeof Image === 'undefined') return null;
@@ -151,6 +153,73 @@
       ICON_IMG_CACHE[src] = img;
     }
     return img;
+  }
+
+  // 將高解析度貼圖預先縮放烘烤至離屏小畫布（搭配 alpha 可一次寫入），大幅降低即時雙線性採樣與 save/restore 開銷
+  function getBakedSprite(src, maxDim, alpha) {
+    const img = getCachedImage(src);
+    if (!img || !img.complete || img.naturalWidth <= 0) return null;
+    if (typeof document === 'undefined' || !document.createElement) return img;
+    const a = alpha !== undefined ? alpha : 1;
+    const key = src + '|' + maxDim + '|' + a;
+    if (BAKED_CANVAS_CACHE[key]) return BAKED_CANVAS_CACHE[key];
+    const iw = img.naturalWidth;
+    const ih = img.naturalHeight;
+    const scale = Math.min(1, maxDim / Math.max(iw, ih));
+    const w = Math.max(8, Math.round(iw * scale));
+    const h = Math.max(8, Math.round(ih * scale));
+    const cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    const c = cv.getContext('2d');
+    if (!c) return img;
+    if (a < 1) c.globalAlpha = a;
+    c.drawImage(img, 0, 0, w, h);
+    BAKED_CANVAS_CACHE[key] = cv;
+    return cv;
+  }
+
+  function getGlowSprite(kind) {
+    if (GLOW_SPRITE_CACHE[kind]) return GLOW_SPRITE_CACHE[kind];
+    if (typeof document === 'undefined' || !document.createElement) return null;
+    const cv = document.createElement('canvas');
+    if (kind === 'vignette') {
+      cv.width = 256;
+      cv.height = 256;
+      const c = cv.getContext('2d');
+      if (c) {
+        const g = c.createRadialGradient(128, 128, 86, 128, 128, 190);
+        g.addColorStop(0, 'rgba(6, 20, 15, 0)');
+        g.addColorStop(1, 'rgba(6, 20, 15, 0.44)');
+        c.fillStyle = g;
+        c.fillRect(0, 0, 256, 256);
+      }
+    } else {
+      cv.width = 128;
+      cv.height = 128;
+      const c = cv.getContext('2d');
+      if (c) {
+        const g = c.createRadialGradient(64, 64, 4, 64, 64, 62);
+        if (kind === 'gold') {
+          g.addColorStop(0, 'rgba(255, 224, 120, 0.34)');
+          g.addColorStop(1, 'rgba(255, 224, 120, 0)');
+        } else if (kind === 'cyan') {
+          g.addColorStop(0, 'rgba(103, 232, 249, 0.26)');
+          g.addColorStop(1, 'rgba(103, 232, 249, 0)');
+        } else if (kind === 'hero') {
+          g.addColorStop(0, 'rgba(255, 252, 224, 0.56)');
+          g.addColorStop(0.6, 'rgba(134, 239, 172, 0.2)');
+          g.addColorStop(1, 'rgba(134, 239, 172, 0)');
+        } else {
+          g.addColorStop(0, 'rgba(255, 232, 118, 0.38)');
+          g.addColorStop(1, 'rgba(255, 209, 102, 0)');
+        }
+        c.fillStyle = g;
+        c.fillRect(0, 0, 128, 128);
+      }
+    }
+    GLOW_SPRITE_CACHE[kind] = cv;
+    return cv;
   }
 
   // 在瀏覽器啟動時預載道具、戰鬥特效、敵人與地圖貼圖，減少初次顯示延遲
@@ -1216,9 +1285,10 @@
       ctx.stroke();
     }
 
-    // 優先使用 Nano Banana 精緻敵人／Boss 精靈圖
-    const enemyImg = ENEMY_SRCS[type] ? getCachedImage(ENEMY_SRCS[type]) : null;
-    if (enemyImg && enemyImg.complete && enemyImg.naturalWidth > 0) {
+    // 優先使用預烘烤 Nano Banana 精緻敵人／Boss 精靈圖（零即時縮放消耗）
+    const box = ENEMY_BASE_SIZES[type] || 48;
+    const enemyTex = ENEMY_SRCS[type] ? getBakedSprite(ENEMY_SRCS[type], Math.round(box * 1.45), 1) : null;
+    if (enemyTex) {
       if (type === 'eternal_boss') {
         const auraR = 44 + Math.sin(t * 7) * 4;
         ctx.save();
@@ -1238,9 +1308,8 @@
         }
         ctx.restore();
       }
-      const box = ENEMY_BASE_SIZES[type] || 48;
-      const iw = enemyImg.naturalWidth || box;
-      const ih = enemyImg.naturalHeight || box;
+      const iw = enemyTex.width || enemyTex.naturalWidth || box;
+      const ih = enemyTex.height || enemyTex.naturalHeight || box;
       const fit = Math.min(box / iw, box / ih);
       const dw = iw * fit;
       const dh = ih * fit;
@@ -1253,7 +1322,7 @@
         ctx.fill();
         ctx.stroke();
       }
-      ctx.drawImage(enemyImg, -dw / 2, -dh / 2 - 2, dw, dh);
+      ctx.drawImage(enemyTex, -dw / 2, -dh / 2 - 2, dw, dh);
       if (hitFlash) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
         ctx.beginPath();
@@ -1735,16 +1804,18 @@
       ctx.fillRect(0, 0, w, h);
     }
 
-    // 第二層：世界座標地景裝飾（苔蘚古樹樁、夜光蘑菇群、暖光石燈籠、野花與月光班）
-    const tile = 220;
+    // 第二層：世界座標地景裝飾（使用預烘烤貼圖與預烘烤光暈，零即時漸層建立）
+    const tile = 260;
     const startX = Math.floor((camX - w / 2) / tile) - 1;
     const endX = Math.ceil((camX + w / 2) / tile) + 1;
     const startY = Math.floor((camY - h / 2) / tile) - 1;
     const endY = Math.ceil((camY + h / 2) / tile) + 1;
 
-    const stumpImg = getCachedImage(BG_SRCS.tree_stump);
-    const mushImg = getCachedImage(BG_SRCS.glow_mushroom);
-    const stoneLampImg = getCachedImage(BG_SRCS.stone_lantern);
+    const stumpTex = getBakedSprite(BG_SRCS.tree_stump, 84, 0.8);
+    const mushTex = getBakedSprite(BG_SRCS.glow_mushroom, 72, 0.82);
+    const stoneLampTex = getBakedSprite(BG_SRCS.stone_lantern, 76, 0.84);
+    const goldGlow = getGlowSprite('gold');
+    const cyanGlow = getGlowSprite('cyan');
 
     for (let gx = startX; gx <= endX; gx++) {
       for (let gy = startY; gy <= endY; gy++) {
@@ -1752,96 +1823,51 @@
         const wx = gx * tile - (camX - w / 2);
         const wy = gy * tile - (camY - h / 2);
 
-        // 柔和月光斑與苔石點綴
-        const r0 = seededRand(seed + 1);
-        if (r0 > 0.72) {
-          ctx.fillStyle = 'rgba(134, 239, 172, 0.06)';
-          ctx.beginPath();
-          ctx.ellipse(wx + 110, wy + 110, 62, 42, r0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        // 草叢與三葉小花
         const rFlower = seededRand(seed + 25);
-        if (rFlower > 0.52) {
+        if (rFlower > 0.56) {
           const fx = wx + seededRand(seed + 26) * (tile - 44) + 22;
           const fy = wy + seededRand(seed + 27) * (tile - 44) + 22;
-          ctx.fillStyle = rFlower > 0.8 ? 'rgba(255, 204, 213, 0.75)' : 'rgba(255, 248, 220, 0.72)';
-          ctx.beginPath();
-          ctx.arc(fx, fy, 3.6, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.fillStyle = rFlower > 0.8 ? 'rgba(255, 204, 213, 0.7)' : 'rgba(255, 248, 220, 0.68)';
+          ctx.fillRect(fx - 2.5, fy - 2.5, 5, 5);
           ctx.fillStyle = '#f5b942';
-          ctx.beginPath();
-          ctx.arc(fx, fy, 1.6, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.fillRect(fx - 1, fy - 1, 2, 2);
         }
 
-        // 地景主題裝飾（保留清晰對比度不搶主角視線）
         const decoRoll = seededRand(seed + 77);
-        const dx = wx + 36 + seededRand(seed + 78) * (tile - 72);
-        const dy = wy + 36 + seededRand(seed + 79) * (tile - 72);
+        const dx = wx + 40 + seededRand(seed + 78) * (tile - 80);
+        const dy = wy + 40 + seededRand(seed + 79) * (tile - 80);
 
         if (decoRoll > 0.89) {
-          // 苔蘚暖光石燈籠
-          const glowR = 66 + Math.sin(t * 2.4 + gx + gy) * 6;
-          const grad = ctx.createRadialGradient(dx, dy - 6, 4, dx, dy - 6, glowR);
-          grad.addColorStop(0, 'rgba(255, 224, 120, 0.3)');
-          grad.addColorStop(1, 'rgba(255, 224, 120, 0)');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(dx, dy - 6, glowR, 0, Math.PI * 2);
-          ctx.fill();
-          if (stoneLampImg && stoneLampImg.complete && stoneLampImg.naturalWidth > 0) {
-            ctx.save();
-            ctx.globalAlpha = 0.82;
-            ctx.drawImage(stoneLampImg, dx - 30, dy - 36, 60, 60);
-            ctx.restore();
+          if (goldGlow) {
+            const gR = 64 + Math.sin(t * 2.4 + gx + gy) * 5;
+            ctx.drawImage(goldGlow, dx - gR, dy - 6 - gR, gR * 2, gR * 2);
           }
+          if (stoneLampTex) ctx.drawImage(stoneLampTex, dx - 30, dy - 36, 60, 60);
         } else if (decoRoll < 0.08) {
-          // 發光夏夜蘑菇叢
-          const mGlow = ctx.createRadialGradient(dx, dy, 4, dx, dy, 48);
-          mGlow.addColorStop(0, 'rgba(103, 232, 249, 0.22)');
-          mGlow.addColorStop(1, 'rgba(103, 232, 249, 0)');
-          ctx.fillStyle = mGlow;
-          ctx.beginPath();
-          ctx.arc(dx, dy, 48, 0, Math.PI * 2);
-          ctx.fill();
-          if (mushImg && mushImg.complete && mushImg.naturalWidth > 0) {
-            ctx.save();
-            ctx.globalAlpha = 0.82;
-            ctx.drawImage(mushImg, dx - 28, dy - 28, 56, 56);
-            ctx.restore();
-          }
+          if (cyanGlow) ctx.drawImage(cyanGlow, dx - 48, dy - 48, 96, 96);
+          if (mushTex) ctx.drawImage(mushTex, dx - 28, dy - 28, 56, 56);
         } else if (decoRoll >= 0.44 && decoRoll <= 0.51) {
-          // 森林古樹樁
-          if (stumpImg && stumpImg.complete && stumpImg.naturalWidth > 0) {
-            ctx.save();
-            ctx.globalAlpha = 0.78;
-            ctx.drawImage(stumpImg, dx - 34, dy - 34, 68, 68);
-            ctx.restore();
-          }
+          if (stumpTex) ctx.drawImage(stumpTex, dx - 34, dy - 34, 68, 68);
         }
       }
     }
 
-    // 第三層：飄動夏夜螢火蟲＋四周深森柔暗暗角（突顯中央戰場與主角）
-    for (let i = 0; i < 20; i++) {
+    // 第三層：飄動夏夜螢火蟲（快速方點繪製）＋預烘烤暗角圖
+    ctx.fillStyle = 'rgba(255, 238, 130, 0.62)';
+    for (let i = 0; i < 12; i++) {
       const fx = ((seededRand(i * 17 + 1) * w + Math.sin(t * 0.5 + i) * 45) % w + w) % w;
       const fy = ((seededRand(i * 17 + 2) * h + Math.cos(t * 0.4 + i * 2) * 35) % h + h) % h;
-      const alpha = 0.28 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.4 + i * 1.9));
-      ctx.fillStyle = i % 3 === 0 ? 'rgba(134, 239, 172, 0.65)' : 'rgba(255, 238, 130, 0.7)';
+      const alpha = 0.25 + 0.5 * (0.5 + 0.5 * Math.sin(t * 2.4 + i * 1.9));
       ctx.globalAlpha = alpha;
-      ctx.beginPath();
-      ctx.arc(fx, fy, 2 + (i % 2), 0, Math.PI * 2);
-      ctx.fill();
+      const sz = i % 2 === 0 ? 4 : 3;
+      ctx.fillRect(fx, fy, sz, sz);
     }
     ctx.globalAlpha = 1;
 
-    const vig = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.34, w / 2, h / 2, Math.max(w, h) * 0.75);
-    vig.addColorStop(0, 'rgba(6, 20, 15, 0)');
-    vig.addColorStop(1, 'rgba(6, 20, 15, 0.42)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, w, h);
+    const vigCanvas = getGlowSprite('vignette');
+    if (vigCanvas) {
+      ctx.drawImage(vigCanvas, 0, 0, w, h);
+    }
   }
 
   // 繪製寶石 / 道具 / 紅木補給燈籠 / 樂譜寶箱（優先使用精細繪圖 PNG，並保留向量繪圖作為備援）
@@ -1887,8 +1913,8 @@
       pulseScale = 1 + Math.sin(t * 4 + (prop.phase || 0)) * 0.05;
     }
 
-    const spriteImg = iconKey ? getCachedImage(PROP_ICON_SRCS[iconKey]) : null;
-    if (spriteImg && spriteImg.complete && spriteImg.naturalWidth > 0) {
+    const spriteTex = iconKey ? getBakedSprite(PROP_ICON_SRCS[iconKey], Math.round(iconSize * 1.4), 1) : null;
+    if (spriteTex) {
       if (pulseScale !== 1) ctx.scale(pulseScale, pulseScale);
       if (auraColor) {
         ctx.fillStyle = auraColor;
@@ -1897,7 +1923,7 @@
         ctx.fill();
       }
       const half = iconSize / 2;
-      ctx.drawImage(spriteImg, -half, -half, iconSize, iconSize);
+      ctx.drawImage(spriteTex, -half, -half, iconSize, iconSize);
       ctx.restore();
       return;
     }
@@ -2320,27 +2346,22 @@
     return false;
   }
 
-  // 戰鬥招式特效圖層繪製（使用 Nano Banana 去背 VFX PNG，未載入時回傳 false 由向量備援）
+  // 戰鬥招式特效圖層繪製（使用預烘烤 Nano Banana 去背 VFX 與離屏光暈，未載入時回傳 false 由向量備援）
   function drawVfxSprite(ctx, key, x, y, w, h, opts) {
     const src = VFX_SRCS[key];
-    const img = src ? getCachedImage(src) : null;
-    if (!img || !img.complete || img.naturalWidth <= 0) return false;
+    const tex = src ? getBakedSprite(src, 144, 1) : null;
+    if (!tex) return false;
     const o = opts || {};
     ctx.save();
     ctx.translate(x, y);
     if (o.rot) ctx.rotate(o.rot);
     if (o.alpha !== undefined) ctx.globalAlpha = o.alpha;
     if (o.evolved) {
+      const evoGlow = getGlowSprite('evo');
       const rGlow = Math.max(w, h) * 0.48;
-      const g = ctx.createRadialGradient(0, 0, rGlow * 0.15, 0, 0, rGlow);
-      g.addColorStop(0, 'rgba(255, 232, 118, 0.36)');
-      g.addColorStop(1, 'rgba(255, 209, 102, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(0, 0, rGlow, 0, Math.PI * 2);
-      ctx.fill();
+      if (evoGlow) ctx.drawImage(evoGlow, -rGlow, -rGlow, rGlow * 2, rGlow * 2);
     }
-    ctx.drawImage(img, -w / 2, -h / 2, w, h);
+    ctx.drawImage(tex, -w / 2, -h / 2, w, h);
     ctx.restore();
     return true;
   }
@@ -2364,6 +2385,7 @@
     drawBackground,
     drawProp,
     drawVfxSprite,
+    getGlowSprite,
     getVfxUrl,
     getEnemyUrl,
     getBgUrl,

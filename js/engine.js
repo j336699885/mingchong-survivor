@@ -6,7 +6,7 @@
 
   const MAX_ENEMIES = 120;
   const MAX_GEMS = 180;
-  const MAX_FLOATING_TEXT = 48;
+  const MAX_FLOATING_TEXT = 22;
 
   function distSq(ax, ay, bx, by) {
     const dx = ax - bx;
@@ -33,6 +33,8 @@
     let state = null;
     let rafId = null;
     let lastTs = 0;
+    let lastIdleRenderTs = 0;
+    let pauseRendered = false;
     let hudTimer = 0;
     let viewW = 960;
     let viewH = 600;
@@ -316,6 +318,19 @@
     }
 
     function getNearestEnemies(x, y, count) {
+      if (count === 1) {
+        let best = null;
+        let bestD2 = Infinity;
+        for (let i = 0; i < state.enemies.length; i++) {
+          const e = state.enemies[i];
+          const d2 = distSq(x, y, e.x, e.y);
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            best = e;
+          }
+        }
+        return best ? [best] : [];
+      }
       const list = state.enemies.slice();
       list.sort((a, b) => distSq(x, y, a.x, a.y) - distSq(x, y, b.x, b.y));
       return list.slice(0, count);
@@ -741,9 +756,11 @@
         }
       } else if (w.id === 'purple_lightning') {
         const chainRange = st.range * area;
-        for (let s = 0; s < st.strikes; s++) {
-          const pool = state.enemies.filter((e) => !e.dead);
+        const pool = state.enemies.filter((e) => !e.dead);
+        if (pool.length > 0) {
           pool.sort((a, b) => distSq(p.x, p.y, a.x, a.y) - distSq(p.x, p.y, b.x, b.y));
+        }
+        for (let s = 0; s < st.strikes; s++) {
           let cur = pool.length > 0 ? pool[Math.min(s, pool.length - 1)] : null;
           if (!cur) {
             // 若附近沒有敵人，也能直接對範圍內最近的紅燈籠落雷擊破
@@ -1948,24 +1965,6 @@
         ctx.restore();
       }
 
-      // 預警圈
-      for (const tg of state.telegraphs) {
-        const prog = 1 - tg.timer / tg.maxTimer;
-        ctx.save();
-        ctx.strokeStyle = 'rgba(239, 68, 68, 0.9)';
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(tg.x + ox, tg.y + oy, tg.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
-        ctx.beginPath();
-        ctx.arc(tg.x + ox, tg.y + oy, tg.r * prog, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-
       const px = state.player.x + ox;
       const py = state.player.y + oy;
 
@@ -2315,17 +2314,22 @@
         }
       }
 
-      // 玩家主角聚光背光圈＋角色本體＋頭頂血條（始終最上層清楚可見，不被招式遮蔽）
-      ctx.save();
-      const heroHalo = ctx.createRadialGradient(px, py, 4, px, py, 34);
-      heroHalo.addColorStop(0, 'rgba(255, 252, 224, 0.55)');
-      heroHalo.addColorStop(0.6, 'rgba(134, 239, 172, 0.22)');
-      heroHalo.addColorStop(1, 'rgba(134, 239, 172, 0)');
-      ctx.fillStyle = heroHalo;
-      ctx.beginPath();
-      ctx.arc(px, py, 34, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      // 玩家主角聚光背光圈＋角色本體＋頭頂血條（使用離屏預烘烤光暈，零即時漸層建立）
+      const heroGlow = SP.getGlowSprite && SP.getGlowSprite('hero');
+      if (heroGlow) {
+        ctx.drawImage(heroGlow, px - 34, py - 34, 68, 68);
+      } else {
+        ctx.save();
+        const heroHalo = ctx.createRadialGradient(px, py, 4, px, py, 34);
+        heroHalo.addColorStop(0, 'rgba(255, 252, 224, 0.55)');
+        heroHalo.addColorStop(0.6, 'rgba(134, 239, 172, 0.22)');
+        heroHalo.addColorStop(1, 'rgba(134, 239, 172, 0)');
+        ctx.fillStyle = heroHalo;
+        ctx.beginPath();
+        ctx.arc(px, py, 34, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
 
       SP.drawInsect(ctx, state.insectId, px, py, 1.18, t, {
         flip: state.player.facing < 0,
@@ -2386,13 +2390,11 @@
         ctx.stroke();
       }
 
-      // 粒子
+      // 粒子（快速方點繪製，避免 140 次 arc 路徑耗時）
       for (const pt of state.particles) {
         ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1);
         ctx.fillStyle = pt.color;
-        ctx.beginPath();
-        ctx.arc(pt.x + ox, pt.y + oy, pt.r, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillRect(pt.x + ox - pt.r, pt.y + oy - pt.r, pt.r * 2, pt.r * 2);
       }
       ctx.globalAlpha = 1;
 
@@ -2512,8 +2514,21 @@
       const dt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
       lastTs = ts;
 
-      step(dt);
-      render();
+      if (state && state.paused) {
+        if (!pauseRendered) {
+          render();
+          pauseRendered = true;
+        }
+      } else if (!state) {
+        if (ts - lastIdleRenderTs >= 85) {
+          lastIdleRenderTs = ts;
+          render();
+        }
+      } else {
+        pauseRendered = false;
+        step(dt);
+        render();
+      }
 
       if (typeof root.requestAnimationFrame === 'function') {
         rafId = root.requestAnimationFrame(loop);
@@ -2522,14 +2537,18 @@
 
     function resize() {
       if (!canvas) return;
-      const dpr = Math.min(2, root.devicePixelRatio || 1);
+      const dpr = Math.min(1.25, root.devicePixelRatio || 1);
       viewW = root.innerWidth || 960;
       viewH = root.innerHeight || 600;
       canvas.width = Math.round(viewW * dpr);
       canvas.height = Math.round(viewH * dpr);
       canvas.style.width = viewW + 'px';
       canvas.style.height = viewH + 'px';
-      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      pauseRendered = false;
+      if (ctx) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'low';
+      }
     }
 
     function bindInput() {

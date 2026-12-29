@@ -74,6 +74,7 @@
     let pendingLbSubmit = null;
     let waveBuf = new Uint8Array(128);
     let menuAnimId = null;
+    let lastUiPreviewAt = 0;
     let bossBannerTimer = null;
     let lastLevelChoices = null;
     let chestOpenedAt = 0;
@@ -255,22 +256,29 @@
     }
 
     function drawPreviewLoops() {
-      const t = performance.now() / 1000;
+      const nowMs = performance.now();
+      const t = nowMs / 1000;
+      const shouldDrawMenuOrDex = nowMs - lastUiPreviewAt >= 38;
+      if (shouldDrawMenuOrDex) lastUiPreviewAt = nowMs;
 
-      // 主選單夥伴動態預覽
+      // 主選單夥伴動態預覽（約 26fps 且圖鑑未覆蓋時才重繪，降低主畫面與選單 CPU 負擔）
       const menuCanvas = $('menu-partner-canvas');
-      if (menuCanvas && !$('scr-menu').classList.contains('hidden')) {
+      if (shouldDrawMenuOrDex && menuCanvas && !$('scr-menu').classList.contains('hidden')) {
         const ctx = menuCanvas.getContext('2d');
         ctx.clearRect(0, 0, menuCanvas.width, menuCanvas.height);
-        // 暖光圓環
-        const g = ctx.createRadialGradient(
-          menuCanvas.width / 2, menuCanvas.height / 2 + 4, 8,
-          menuCanvas.width / 2, menuCanvas.height / 2 + 4, 80
-        );
-        g.addColorStop(0, 'rgba(255, 226, 122, 0.35)');
-        g.addColorStop(1, 'rgba(255, 226, 122, 0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, menuCanvas.width, menuCanvas.height);
+        const goldGlow = MCS.Sprites.getGlowSprite && MCS.Sprites.getGlowSprite('gold');
+        if (goldGlow) {
+          ctx.drawImage(goldGlow, menuCanvas.width / 2 - 80, menuCanvas.height / 2 - 76, 160, 160);
+        } else {
+          const g = ctx.createRadialGradient(
+            menuCanvas.width / 2, menuCanvas.height / 2 + 4, 8,
+            menuCanvas.width / 2, menuCanvas.height / 2 + 4, 80
+          );
+          g.addColorStop(0, 'rgba(255, 226, 122, 0.35)');
+          g.addColorStop(1, 'rgba(255, 226, 122, 0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, menuCanvas.width, menuCanvas.height);
+        }
         if (MCS.Sprites.drawCharacterPortrait) {
           MCS.Sprites.drawCharacterPortrait(ctx, previewInsectId, menuCanvas.width / 2, menuCanvas.height / 2 + 2, 152, t);
         } else {
@@ -279,7 +287,7 @@
       }
 
       // 圖鑑角色預覽 & 示波器波形
-      if (!$('scr-bugdex').classList.contains('hidden')) {
+      if (shouldDrawMenuOrDex && !$('scr-bugdex').classList.contains('hidden')) {
         const dCanvas = $('bugdex-sprite-canvas');
         if (dCanvas) {
           const ctx = dCanvas.getContext('2d');
