@@ -1590,6 +1590,36 @@ test('角色置頂不被招式遮蓋、全 14 武器可擊破燈籠、磁鐵與�
   assert.ok(!farOtherMag.pulled, '吃到磁鐵時不應吸引地面上的另一顆磁鐵');
 });
 
+test('Nano Banana 17 種生態敵人/Boss 與無縫森林地圖地景圖檔存在且繪製無例外', () => {
+  const sb = loadIntoSandbox(['js/data.js', 'js/sprites.js']);
+  const D = sb.MCS.Data;
+  const SP = sb.MCS.Sprites;
+
+  for (const id of Object.keys(D.ENEMIES)) {
+    const rel = SP.getEnemyUrl(id);
+    assert.ok(rel && fs.existsSync(path.join(ROOT, rel)), '缺少敵人美術圖檔：' + id + ' -> ' + rel);
+  }
+  for (const k of ['forest_ground', 'tree_stump', 'glow_mushroom', 'stone_lantern']) {
+    const rel = SP.getBgUrl(k);
+    assert.ok(rel && fs.existsSync(path.join(ROOT, rel)), '缺少地圖美術圖檔：' + k + ' -> ' + rel);
+  }
+
+  const noop = () => {};
+  const mockCtx = new Proxy(
+    {
+      createRadialGradient: () => ({ addColorStop: noop }),
+      createLinearGradient: () => ({ addColorStop: noop }),
+      createPattern: () => ({}),
+      measureText: () => ({ width: 20 }),
+    },
+    { get: (t, p) => (p in t ? t[p] : noop), set: () => true }
+  );
+  SP.drawBackground(mockCtx, 250, -180, 960, 600, 1.5);
+  for (const id of Object.keys(D.ENEMIES)) {
+    SP.drawEnemy(mockCtx, id, 120, 120, 1.2, 0.8, { flip: true, hitFlash: true, isElite: true, slowed: true });
+  }
+});
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n結果：${results.length - failed.length}/${results.length} 通過`);
 if (failed.length > 0) process.exit(1);

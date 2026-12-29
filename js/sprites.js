@@ -93,6 +93,52 @@
     firefly_orb_evo: 'assets/icons/evos/evo_firefly_orbit.png',
     lightning_burst: 'assets/icons/evos/evo_purple_lightning.png',
   };
+  const ENEMY_SRCS = {
+    ant: 'assets/icons/enemies/ant.png',
+    caterpillar: 'assets/icons/enemies/caterpillar.png',
+    mosquito: 'assets/icons/enemies/mosquito.png',
+    frog: 'assets/icons/enemies/frog.png',
+    spider: 'assets/icons/enemies/spider.png',
+    mantis: 'assets/icons/enemies/mantis.png',
+    beetle: 'assets/icons/enemies/beetle.png',
+    hornet_boss: 'assets/icons/enemies/hornet_boss.png',
+    beetle_boss: 'assets/icons/enemies/beetle_boss.png',
+    mantis_boss: 'assets/icons/enemies/mantis_boss.png',
+    spider_boss: 'assets/icons/enemies/spider_boss.png',
+    toad_king_boss: 'assets/icons/enemies/toad_king_boss.png',
+    ant_king_boss: 'assets/icons/enemies/ant_king_boss.png',
+    centipede_boss: 'assets/icons/enemies/centipede_boss.png',
+    bat_boss: 'assets/icons/enemies/bat_boss.png',
+    stag_boss: 'assets/icons/enemies/stag_boss.png',
+    eternal_boss: 'assets/icons/enemies/eternal_boss.png',
+  };
+  const ENEMY_BASE_SIZES = {
+    ant: 42,
+    caterpillar: 44,
+    mosquito: 44,
+    frog: 46,
+    spider: 46,
+    mantis: 48,
+    beetle: 50,
+    hornet_boss: 68,
+    beetle_boss: 68,
+    mantis_boss: 68,
+    spider_boss: 68,
+    toad_king_boss: 74,
+    ant_king_boss: 68,
+    centipede_boss: 70,
+    bat_boss: 64,
+    stag_boss: 68,
+    eternal_boss: 82,
+  };
+  const BG_SRCS = {
+    forest_ground: 'assets/bg/forest_ground.jpg',
+    tree_stump: 'assets/bg/tree_stump.png',
+    glow_mushroom: 'assets/bg/glow_mushroom.png',
+    stone_lantern: 'assets/bg/stone_lantern.png',
+  };
+  let cachedBgPattern = null;
+  let cachedBgPatternImg = null;
   const ICON_IMG_CACHE = Object.create(null);
 
   function getCachedImage(src) {
@@ -107,10 +153,12 @@
     return img;
   }
 
-  // 在瀏覽器啟動時預載道具、戰鬥特效與角色立繪，減少初次顯示延遲
+  // 在瀏覽器啟動時預載道具、戰鬥特效、敵人與地圖貼圖，減少初次顯示延遲
   if (typeof Image !== 'undefined') {
     Object.values(PROP_ICON_SRCS).forEach(getCachedImage);
     Object.values(VFX_SRCS).forEach(getCachedImage);
+    Object.values(ENEMY_SRCS).forEach(getCachedImage);
+    Object.values(BG_SRCS).forEach(getCachedImage);
     NANO_CHAR_IDS.forEach((id) => getCachedImage('assets/icons/chars/' + id + '.png'));
   }
 
@@ -1164,8 +1212,56 @@
       ctx.strokeStyle = '#ffd166';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(0, 2, 21, 0, Math.PI * 2);
+      ctx.arc(0, 2, 22, 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    // 優先使用 Nano Banana 精緻敵人／Boss 精靈圖
+    const enemyImg = ENEMY_SRCS[type] ? getCachedImage(ENEMY_SRCS[type]) : null;
+    if (enemyImg && enemyImg.complete && enemyImg.naturalWidth > 0) {
+      if (type === 'eternal_boss') {
+        const auraR = 44 + Math.sin(t * 7) * 4;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.85)';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.rotate(t * 2.2);
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2.6;
+        for (let i = 0; i < 6; i++) {
+          const a = (Math.PI * 2 * i) / 6;
+          ctx.beginPath();
+          ctx.arc(0, 0, auraR - 6, a, a + 0.55);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      const box = ENEMY_BASE_SIZES[type] || 48;
+      const iw = enemyImg.naturalWidth || box;
+      const ih = enemyImg.naturalHeight || box;
+      const fit = Math.min(box / iw, box / ih);
+      const dw = iw * fit;
+      const dh = ih * fit;
+      if (slowed) {
+        ctx.fillStyle = 'rgba(123, 223, 242, 0.28)';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, box * 0.44, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.drawImage(enemyImg, -dw / 2, -dh / 2 - 2, dw, dh);
+      if (hitFlash) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+        ctx.beginPath();
+        ctx.arc(0, -1, box * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
     }
 
     ctx.strokeStyle = INK;
@@ -1617,15 +1713,38 @@
   }
 
   function drawBackground(ctx, camX, camY, w, h, t) {
-    // 基礎深邃暖綠夏夜草皮
-    ctx.fillStyle = '#183f33';
-    ctx.fillRect(0, 0, w, h);
+    // 第一層：無縫手繪夏夜苔蘚森林地面貼圖（未載入或測試模式時以深森綠底備援）
+    const groundImg = getCachedImage(BG_SRCS.forest_ground);
+    if (groundImg && groundImg.complete && groundImg.naturalWidth > 0 && typeof ctx.createPattern === 'function') {
+      if (cachedBgPatternImg !== groundImg) {
+        cachedBgPattern = ctx.createPattern(groundImg, 'repeat');
+        cachedBgPatternImg = groundImg;
+      }
+      if (cachedBgPattern) {
+        ctx.save();
+        ctx.translate(-(camX - w / 2), -(camY - h / 2));
+        ctx.fillStyle = cachedBgPattern;
+        ctx.fillRect(camX - w / 2, camY - h / 2, w, h);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = '#183f33';
+        ctx.fillRect(0, 0, w, h);
+      }
+    } else {
+      ctx.fillStyle = '#183f33';
+      ctx.fillRect(0, 0, w, h);
+    }
 
-    const tile = 160;
+    // 第二層：世界座標地景裝飾（苔蘚古樹樁、夜光蘑菇群、暖光石燈籠、野花與月光班）
+    const tile = 220;
     const startX = Math.floor((camX - w / 2) / tile) - 1;
     const endX = Math.ceil((camX + w / 2) / tile) + 1;
     const startY = Math.floor((camY - h / 2) / tile) - 1;
     const endY = Math.ceil((camY + h / 2) / tile) + 1;
+
+    const stumpImg = getCachedImage(BG_SRCS.tree_stump);
+    const mushImg = getCachedImage(BG_SRCS.glow_mushroom);
+    const stoneLampImg = getCachedImage(BG_SRCS.stone_lantern);
 
     for (let gx = startX; gx <= endX; gx++) {
       for (let gy = startY; gy <= endY; gy++) {
@@ -1633,85 +1752,96 @@
         const wx = gx * tile - (camX - w / 2);
         const wy = gy * tile - (camY - h / 2);
 
-        // 柔和草坪斑塊（棋盤感低對比繪本層次）
-        ctx.fillStyle = (gx + gy) % 2 === 0 ? 'rgba(34, 82, 62, 0.55)' : 'rgba(22, 62, 48, 0.45)';
-        ctx.fillRect(wx, wy, tile, tile);
-
-        // 小徑 / 苔石
+        // 柔和月光斑與苔石點綴
         const r0 = seededRand(seed + 1);
         if (r0 > 0.72) {
-          ctx.fillStyle = 'rgba(61, 108, 79, 0.42)';
+          ctx.fillStyle = 'rgba(134, 239, 172, 0.06)';
           ctx.beginPath();
-          ctx.ellipse(wx + 80, wy + 80, 42, 26, r0, 0, Math.PI * 2);
+          ctx.ellipse(wx + 110, wy + 110, 62, 42, r0, 0, Math.PI * 2);
           ctx.fill();
         }
 
-        // 草叢筆觸
-        for (let i = 0; i < 3; i++) {
-          const rx = seededRand(seed + 10 + i * 3) * (tile - 24) + 12;
-          const ry = seededRand(seed + 11 + i * 3) * (tile - 24) + 12;
-          ctx.strokeStyle = 'rgba(110, 178, 106, 0.36)';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(wx + rx, wy + ry);
-          ctx.lineTo(wx + rx - 4, wy + ry - 8);
-          ctx.moveTo(wx + rx, wy + ry);
-          ctx.lineTo(wx + rx + 4, wy + ry - 9);
-          ctx.stroke();
-        }
-
-        // 小白花 / 粉紅野花 / 小蘑菇
+        // 草叢與三葉小花
         const rFlower = seededRand(seed + 25);
-        if (rFlower > 0.58) {
-          const fx = wx + seededRand(seed + 26) * (tile - 40) + 20;
-          const fy = wy + seededRand(seed + 27) * (tile - 40) + 20;
-          ctx.fillStyle = rFlower > 0.8 ? '#ffccd5' : '#fff8dc';
+        if (rFlower > 0.52) {
+          const fx = wx + seededRand(seed + 26) * (tile - 44) + 22;
+          const fy = wy + seededRand(seed + 27) * (tile - 44) + 22;
+          ctx.fillStyle = rFlower > 0.8 ? 'rgba(255, 204, 213, 0.75)' : 'rgba(255, 248, 220, 0.72)';
           ctx.beginPath();
-          ctx.arc(fx, fy, 4, 0, Math.PI * 2);
+          ctx.arc(fx, fy, 3.6, 0, Math.PI * 2);
           ctx.fill();
           ctx.fillStyle = '#f5b942';
           ctx.beginPath();
-          ctx.arc(fx, fy, 1.8, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (rFlower < 0.14) {
-          const mx = wx + seededRand(seed + 28) * (tile - 40) + 20;
-          const my = wy + seededRand(seed + 29) * (tile - 40) + 20;
-          ctx.fillStyle = '#f5ebe0';
-          ctx.fillRect(mx - 2.5, my, 5, 6);
-          ctx.fillStyle = '#e07a5f';
-          ctx.beginPath();
-          ctx.arc(mx, my, 6.5, Math.PI, 0);
+          ctx.arc(fx, fy, 1.6, 0, Math.PI * 2);
           ctx.fill();
         }
 
-        // 夏夜暖光木燈籠（低密度裝飾增加繪本氛圍）
-        if (seededRand(seed + 99) > 0.91) {
-          const lx = wx + 80;
-          const ly = wy + 80;
-          const glowR = 52 + Math.sin(t * 2.4 + gx + gy) * 5;
-          const grad = ctx.createRadialGradient(lx, ly, 4, lx, ly, glowR);
-          grad.addColorStop(0, 'rgba(255, 224, 120, 0.22)');
+        // 地景主題裝飾（保留清晰對比度不搶主角視線）
+        const decoRoll = seededRand(seed + 77);
+        const dx = wx + 36 + seededRand(seed + 78) * (tile - 72);
+        const dy = wy + 36 + seededRand(seed + 79) * (tile - 72);
+
+        if (decoRoll > 0.89) {
+          // 苔蘚暖光石燈籠
+          const glowR = 66 + Math.sin(t * 2.4 + gx + gy) * 6;
+          const grad = ctx.createRadialGradient(dx, dy - 6, 4, dx, dy - 6, glowR);
+          grad.addColorStop(0, 'rgba(255, 224, 120, 0.3)');
           grad.addColorStop(1, 'rgba(255, 224, 120, 0)');
           ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.arc(lx, ly, glowR, 0, Math.PI * 2);
+          ctx.arc(dx, dy - 6, glowR, 0, Math.PI * 2);
           ctx.fill();
+          if (stoneLampImg && stoneLampImg.complete && stoneLampImg.naturalWidth > 0) {
+            ctx.save();
+            ctx.globalAlpha = 0.82;
+            ctx.drawImage(stoneLampImg, dx - 30, dy - 36, 60, 60);
+            ctx.restore();
+          }
+        } else if (decoRoll < 0.08) {
+          // 發光夏夜蘑菇叢
+          const mGlow = ctx.createRadialGradient(dx, dy, 4, dx, dy, 48);
+          mGlow.addColorStop(0, 'rgba(103, 232, 249, 0.22)');
+          mGlow.addColorStop(1, 'rgba(103, 232, 249, 0)');
+          ctx.fillStyle = mGlow;
+          ctx.beginPath();
+          ctx.arc(dx, dy, 48, 0, Math.PI * 2);
+          ctx.fill();
+          if (mushImg && mushImg.complete && mushImg.naturalWidth > 0) {
+            ctx.save();
+            ctx.globalAlpha = 0.82;
+            ctx.drawImage(mushImg, dx - 28, dy - 28, 56, 56);
+            ctx.restore();
+          }
+        } else if (decoRoll >= 0.44 && decoRoll <= 0.51) {
+          // 森林古樹樁
+          if (stumpImg && stumpImg.complete && stumpImg.naturalWidth > 0) {
+            ctx.save();
+            ctx.globalAlpha = 0.78;
+            ctx.drawImage(stumpImg, dx - 34, dy - 34, 68, 68);
+            ctx.restore();
+          }
         }
       }
     }
 
-    // 飄動裝飾螢火蟲（螢幕空間，極低成本）
-    ctx.fillStyle = 'rgba(255, 238, 130, 0.6)';
-    for (let i = 0; i < 16; i++) {
+    // 第三層：飄動夏夜螢火蟲＋四周深森柔暗暗角（突顯中央戰場與主角）
+    for (let i = 0; i < 20; i++) {
       const fx = ((seededRand(i * 17 + 1) * w + Math.sin(t * 0.5 + i) * 45) % w + w) % w;
       const fy = ((seededRand(i * 17 + 2) * h + Math.cos(t * 0.4 + i * 2) * 35) % h + h) % h;
-      const alpha = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.2 + i * 1.9));
+      const alpha = 0.28 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.4 + i * 1.9));
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(134, 239, 172, 0.65)' : 'rgba(255, 238, 130, 0.7)';
       ctx.globalAlpha = alpha;
       ctx.beginPath();
       ctx.arc(fx, fy, 2 + (i % 2), 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+
+    const vig = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.34, w / 2, h / 2, Math.max(w, h) * 0.75);
+    vig.addColorStop(0, 'rgba(6, 20, 15, 0)');
+    vig.addColorStop(1, 'rgba(6, 20, 15, 0.42)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
   }
 
   // 繪製寶石 / 道具 / 紅木補給燈籠 / 樂譜寶箱（優先使用精細繪圖 PNG，並保留向量繪圖作為備援）
@@ -2219,6 +2349,14 @@
     return VFX_SRCS[key] || '';
   }
 
+  function getEnemyUrl(type) {
+    return ENEMY_SRCS[type] || '';
+  }
+
+  function getBgUrl(key) {
+    return BG_SRCS[key] || '';
+  }
+
   MCS.Sprites = {
     drawInsect,
     drawCharacterPortrait,
@@ -2227,6 +2365,8 @@
     drawProp,
     drawVfxSprite,
     getVfxUrl,
+    getEnemyUrl,
+    getBgUrl,
     getEquipmentSvg,
     getWeaponIconUrl,
     getPassiveIconUrl,
