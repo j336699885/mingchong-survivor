@@ -20,6 +20,16 @@ var SHEET_LB = '排行榜紀錄';
 var SHEET_SAVES = '帳號存檔';
 var DEFAULT_PASSWORD = '0000';
 var ACCOUNT_RE = /^[1-9](?:0[1-9]|[1-9]\d)(?:0[1-9]|[1-9]\d)$/;
+var ADMIN_ACCOUNTS = {
+  chiu: '管理員 chiu',
+  yihang: '管理員 yihang',
+};
+var HIDDEN_LB_ACCOUNTS = {
+  '70199': true,
+  '90909': true,
+  chiu: true,
+  yihang: true,
+};
 var GRADE_LABELS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 var SAVE_CHUNK_SIZE = 45000;
 var MAX_SAVE_JSON_LEN = 450000;
@@ -50,16 +60,28 @@ function jsonOut(obj) {
 
 function validateAccount(raw) {
   var acc = String(raw || '').trim();
+  var lower = acc.toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(ADMIN_ACCOUNTS, lower)) {
+    return lower;
+  }
   return ACCOUNT_RE.test(acc) ? acc : null;
 }
 
 function formatDisplayName(account) {
   var acc = validateAccount(account);
   if (!acc) return '';
+  if (Object.prototype.hasOwnProperty.call(ADMIN_ACCOUNTS, acc)) {
+    return ADMIN_ACCOUNTS[acc];
+  }
   var grade = Number(acc.charAt(0));
   var cls = Number(acc.slice(1, 3));
   var seat = Number(acc.slice(3, 5));
   return (GRADE_LABELS[grade] || grade) + '年 ' + cls + ' 班 ' + seat + ' 號';
+}
+
+function isHiddenLbAccount(raw) {
+  var clean = String(raw || '').trim().toLowerCase();
+  return Boolean(clean && Object.prototype.hasOwnProperty.call(HIDDEN_LB_ACCOUNTS, clean));
 }
 
 function getDayKey(dateObj) {
@@ -186,6 +208,7 @@ function buildLeaderboardResponse(period, nowDate, grade) {
         : r.weekKey === weekKey;
     if (!match) continue;
     var key = r.account || 'guest';
+    if (isHiddenLbAccount(key)) continue;
     if (g !== 'all' && (!/^[1-9]\d{4}$/.test(key) || key.charAt(0) !== g)) continue;
 
     var curD = bestDmgByAcc[key];
@@ -280,6 +303,10 @@ function handleLoadSave(params) {
 function handleSubmitScore(body) {
   var rawAcc = String(body.account || 'guest').trim();
   var account = rawAcc === 'guest' ? 'guest' : (validateAccount(rawAcc) || 'guest');
+  var now = new Date();
+  if (isHiddenLbAccount(account)) {
+    return jsonOut(buildLeaderboardResponse('week', now));
+  }
   var displayName = account === 'guest'
     ? '訪客'
     : (String(body.displayName || '').trim().slice(0, 32) || formatDisplayName(account));
@@ -287,7 +314,6 @@ function handleSubmitScore(body) {
   var bossDamage = Math.max(0, Math.floor(Number(body.bossDamage) || 0));
   var playTime = Math.max(0, Math.floor(Number(body.playTime) || 0));
 
-  var now = new Date();
   var timeStr = Utilities.formatDate(now, TZ, 'yyyy-MM-dd HH:mm:ss');
   var dayKey = getDayKey(now);
   var weekKey = getWeekKey(now);
@@ -411,4 +437,86 @@ function doPost(e) {
       try { lock.releaseLock(); } catch (_) {}
     }
   }
+}
+
+/**
+ * 一次性管理員遷移＆排行榜清理工具：
+ * 請在 Apps Script 編輯器上方選取「setupAdminsAndCleanLeaderboard」並點「執行」：
+ * 1. 從「排行榜紀錄」刪除 70199、90909、chiu、yihang 的紀錄。
+ * 2. 將「帳號存檔」中 70199 的資料複製到 chiu（管理員 chiu），90909 的資料複製到 yihang（管理員 yihang）。
+ */
+function setupAdminsAndCleanLeaderboard() {
+  var lbSheet = ensureSheet(SHEET_LB, LB_HEADERS);
+  var deletedLeaderboardRows = 0;
+  var lbLastRow = lbSheet.getLastRow();
+  if (lbLastRow > 1) {
+    var lbAccounts = lbSheet.getRange(2, 2, lbLastRow - 1, 1).getValues();
+    for (var r = lbAccounts.length - 1; r >= 0; r--) {
+      if (isHiddenLbAccount(lbAccounts[r][0])) {
+        lbSheet.deleteRow(r + 2);
+        deletedLeaderboardRows++;
+      }
+    }
+  }
+
+  var saveSheet = ensureSheet(SHEET_SAVES, SAVE_HEADERS);
+  var migrations = [
+    { from: '70199', to: 'chiu', displayName: '管理員 chiu' },
+    { from: '90909', to: 'yihang', displayName: '管理員 yihang' },
+  ];
+  var copiedSaves = [];
+  var updatedAt = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss');
+
+  for (var i = 0; i < migrations.length; i++) {
+    var m = migrations[i];
+    var srcRowIdx = findSaveRowIndex(saveSheet, m.from);
+    if (srcRowIdx === -1) {
+      copiedSaves.push({ from: m.from, to: m.to, status: 'source_not_found' });
+      continue;
+    }
+    var lastCol = Math.max(SAVE_HEADERS.length, saveSheet.getLastColumn());
+    var srcRow = saveSheet.getRange(srcRowIdx, 1, 1, lastCol).getValues()[0];
+    var rawJson = String(srcRow[2] || '');
+    for (var c = SAVE_HEADERS.length; c < srcRow.length; c++) {
+      if (srcRow[c] !== null && srcRow[c] !== undefined && srcRow[c] !== '') {
+        rawJson += String(srcRow[c]);
+      }
+    }
+    var chunks = [];
+    for (var pos = 0; pos < rawJson.length; pos += SAVE_CHUNK_SIZE) {
+      chunks.push(rawJson.slice(pos, pos + SAVE_CHUNK_SIZE));
+    }
+    if (chunks.length === 0) chunks.push('{}');
+
+    var dstRowIdx = findSaveRowIndex(saveSheet, m.to);
+    if (dstRowIdx === -1) {
+      dstRowIdx = saveSheet.getLastRow() + 1;
+    }
+    var curLastCol = saveSheet.getLastColumn();
+    if (curLastCol > SAVE_HEADERS.length) {
+      saveSheet.getRange(dstRowIdx, SAVE_HEADERS.length + 1, 1, curLastCol - SAVE_HEADERS.length).clearContent();
+    }
+    saveSheet.getRange(dstRowIdx, 1).setNumberFormat('@');
+    saveSheet.getRange(dstRowIdx, 3).setNumberFormat('@');
+    saveSheet.getRange(dstRowIdx, 1, 1, SAVE_HEADERS.length).setValues([[
+      m.to,
+      m.displayName,
+      chunks[0],
+      updatedAt,
+    ]]);
+    if (chunks.length > 1) {
+      var extraRange = saveSheet.getRange(dstRowIdx, SAVE_HEADERS.length + 1, 1, chunks.length - 1);
+      extraRange.setNumberFormat('@');
+      extraRange.setValues([chunks.slice(1)]);
+    }
+    copiedSaves.push({ from: m.from, to: m.to, status: 'copied', chunks: chunks.length, bytes: rawJson.length });
+  }
+
+  var summary = {
+    ok: true,
+    deletedLeaderboardRows: deletedLeaderboardRows,
+    copiedSaves: copiedSaves,
+  };
+  Logger.log(JSON.stringify(summary));
+  return summary;
 }

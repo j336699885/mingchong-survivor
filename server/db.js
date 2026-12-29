@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+const HIDDEN_LEADERBOARD_ACCOUNTS = new Set(['70199', '90909', 'chiu', 'yihang']);
 
 function hashToken(token) {
   return crypto.createHash('sha256').update(String(token)).digest('hex');
@@ -169,6 +170,8 @@ export function createDb(dbPath) {
     },
 
     insertLeaderboardRun(entry) {
+      const accNorm = String(entry.account || 'guest').trim().toLowerCase();
+      if (HIDDEN_LEADERBOARD_ACCOUNTS.has(accNorm)) return;
       const mKey = entry.monthKey || String(entry.dayKey || '').slice(0, 7);
       stmtPurgeOldLb.run(entry.weekKey, mKey);
       stmtInsertLb.run(
@@ -181,6 +184,29 @@ export function createDb(dbPath) {
         entry.weekKey,
         entry.createdAt || Date.now()
       );
+    },
+
+    purgeLeaderboardAccounts(accounts) {
+      const list = Array.isArray(accounts)
+        ? accounts.map((a) => String(a || '').trim().toLowerCase()).filter(Boolean)
+        : [];
+      if (list.length === 0) return 0;
+      const placeholders = list.map(() => '?').join(', ');
+      const stmt = db.prepare(`DELETE FROM leaderboard_runs WHERE lower(account) IN (${placeholders})`);
+      const info = stmt.run(...list);
+      return Number(info && info.changes) || 0;
+    },
+
+    copyAccountSave(fromAccount, toAccount, toDisplayName) {
+      const fromAcc = String(fromAccount || '').trim();
+      const toAcc = String(toAccount || '').trim();
+      if (!fromAcc || !toAcc) return { ok: false, reason: 'invalid_account' };
+      const src = stmtGetSave.get(fromAcc);
+      if (!src) return { ok: false, reason: 'source_not_found' };
+      const now = Date.now();
+      stmtUpsertUser.run(toAcc, String(toDisplayName || toAcc), now, now);
+      stmtUpsertSave.run(toAcc, src.save_json, now);
+      return { ok: true, fromAccount: fromAcc, toAccount: toAcc, updatedAt: now };
     },
 
     getLeaderboard(period, dayKey, weekKey, monthKey, grade) {
@@ -198,6 +224,7 @@ export function createDb(dbPath) {
       const bestTime = new Map();
       for (const row of rows) {
         const accStr = String(row.account || 'guest');
+        if (HIDDEN_LEADERBOARD_ACCOUNTS.has(accStr.trim().toLowerCase())) continue;
         if (g !== 'all' && (!/^[1-9]\d{4}$/.test(accStr) || accStr[0] !== g)) continue;
         const item = {
           account: row.account,

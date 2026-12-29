@@ -7,6 +7,11 @@
   const DIRTY_KEY_PREFIX = 'mingchong_survivor_dirty_';
   const DEFAULT_PASSWORD = '0000';
   const ACCOUNT_RE = /^[1-9](?:0[1-9]|[1-9]\d)(?:0[1-9]|[1-9]\d)$/;
+  const ADMIN_ACCOUNTS = {
+    chiu: '管理員 chiu',
+    yihang: '管理員 yihang',
+  };
+  const HIDDEN_LEADERBOARD_ACCOUNTS = new Set(['70199', '90909', 'chiu', 'yihang']);
   const GRADE_LABELS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
   const memoryDirtyMap = Object.create(null);
 
@@ -68,14 +73,31 @@
     return root.fetch(url, mergedOpts).finally(() => clearTimeout(timer));
   }
 
+  function isAdminAccount(raw) {
+    const clean = String(raw || '').trim().toLowerCase();
+    return Boolean(clean && Object.prototype.hasOwnProperty.call(ADMIN_ACCOUNTS, clean));
+  }
+
+  function isLeaderboardHiddenAccount(raw) {
+    const clean = String(raw || '').trim().toLowerCase();
+    return HIDDEN_LEADERBOARD_ACCOUNTS.has(clean);
+  }
+
   function validateAccount(raw) {
     const account = String(raw || '').trim();
+    const lower = account.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(ADMIN_ACCOUNTS, lower)) {
+      return lower;
+    }
     return ACCOUNT_RE.test(account) ? account : null;
   }
 
   function formatDisplayName(account) {
     const acc = validateAccount(account);
     if (!acc) return '';
+    if (Object.prototype.hasOwnProperty.call(ADMIN_ACCOUNTS, acc)) {
+      return ADMIN_ACCOUNTS[acc];
+    }
     const grade = Number(acc[0]);
     const cls = Number(acc.slice(1, 3));
     const seat = Number(acc.slice(3, 5));
@@ -572,8 +594,20 @@
     notify();
   }
 
+  function filterLeaderboardPayload(data) {
+    if (!data || typeof data !== 'object') return data;
+    const filterRows = (rows) => (Array.isArray(rows) ? rows.filter((r) => r && !isLeaderboardHiddenAccount(r.account)) : []);
+    return Object.assign({}, data, {
+      topDamage: filterRows(data.topDamage),
+      topTime: filterRows(data.topTime),
+    });
+  }
+
   async function submitLeaderboard(summary) {
     if (!summary) return null;
+    if (isAuthenticated() && isAdminAccount(user.account)) {
+      return { ok: true, skippedAdmin: true };
+    }
     const entry = {
       account: isAuthenticated() ? user.account : 'guest',
       displayName: isAuthenticated() ? user.displayName : '訪客',
@@ -596,11 +630,11 @@
           });
           if (res.ok) {
             const data = await res.json();
-            if (data && data.ok !== false) return Object.assign({}, data, { source: 'cloud' });
+            if (data && data.ok !== false) return Object.assign({}, filterLeaderboardPayload(data), { source: 'cloud' });
           }
         } catch (_) {}
       }
-      return Object.assign({}, localRes, { source: 'local' });
+      return Object.assign({}, filterLeaderboardPayload(localRes), { source: 'local' });
     }
 
     if (mode === 'server') {
@@ -612,11 +646,11 @@
           body: JSON.stringify(entry),
           keepalive: true,
         });
-        if (res.ok) return Object.assign({}, await res.json(), { source: 'cloud' });
+        if (res.ok) return Object.assign({}, filterLeaderboardPayload(await res.json()), { source: 'cloud' });
       } catch (_) {}
     }
 
-    return Object.assign({}, MCS.Storage.recordLeaderboardRun(entry), { source: 'local' });
+    return Object.assign({}, filterLeaderboardPayload(MCS.Storage.recordLeaderboardRun(entry)), { source: 'local' });
   }
 
   async function fetchLeaderboard(period, grade) {
@@ -631,11 +665,11 @@
           const res = await fetchWithTimeout(url, { cache: 'no-store', redirect: 'follow' }, 12000);
           if (res.ok) {
             const data = await res.json();
-            if (data && data.ok !== false) return Object.assign({}, data, { source: 'cloud' });
+            if (data && data.ok !== false) return Object.assign({}, filterLeaderboardPayload(data), { source: 'cloud' });
           }
         } catch (_) {}
       }
-      return Object.assign({}, MCS.Storage.getLeaderboard(p, undefined, g), { source: 'local' });
+      return Object.assign({}, filterLeaderboardPayload(MCS.Storage.getLeaderboard(p, undefined, g)), { source: 'local' });
     }
 
     if (mode === 'server') {
@@ -644,15 +678,17 @@
           credentials: 'same-origin',
           cache: 'no-store',
         });
-        if (res.ok) return Object.assign({}, await res.json(), { source: 'cloud' });
+        if (res.ok) return Object.assign({}, filterLeaderboardPayload(await res.json()), { source: 'cloud' });
       } catch (_) {}
     }
-    return Object.assign({}, MCS.Storage.getLeaderboard(p, undefined, g), { source: 'local' });
+    return Object.assign({}, filterLeaderboardPayload(MCS.Storage.getLeaderboard(p, undefined, g)), { source: 'local' });
   }
 
   MCS.Auth = {
     validateAccount,
     formatDisplayName,
+    isAdminAccount,
+    isLeaderboardHiddenAccount,
     init,
     getStatus,
     onChange,

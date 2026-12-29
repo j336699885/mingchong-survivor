@@ -1748,6 +1748,57 @@ test('圖鑑問答闖關獎勵：累計答題里程碑、初階與大師連戰�
   assert.equal(ST.get().equipmentInventory.length, invBeforeMaster + 1);
 });
 
+await testAsync('管理員帳號 chiu / yihang 與 70199 / 90909 排行榜排除驗證', async () => {
+  const ls = {};
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/auth.js']);
+  sb.localStorage = {
+    getItem: (k) => (k in ls ? ls[k] : null),
+    setItem: (k, v) => { ls[k] = String(v); },
+    removeItem: (k) => { delete ls[k]; },
+  };
+  sb.MCS.CLOUD_API_URL = 'https://script.google.com/macros/s/fake/exec';
+  sb.fetch = async (url) => {
+    if (String(url).includes('action=leaderboard')) {
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          period: 'today',
+          grade: 'all',
+          topDamage: [
+            { account: '70199', displayName: '七年 1 班 99 號', insectId: 'cicada', bossDamage: 99999, playTime: 600 },
+            { account: '90909', displayName: '九年 9 班 9 號', insectId: 'cricket', bossDamage: 88888, playTime: 600 },
+            { account: 'chiu', displayName: '管理員 chiu', insectId: 'pinghe_gold', bossDamage: 77777, playTime: 600 },
+            { account: '50101', displayName: '五年 1 班 1 號', insectId: 'cicada', bossDamage: 12000, playTime: 300 },
+          ],
+          topTime: [
+            { account: 'yihang', displayName: '管理員 yihang', insectId: 'katydid', bossDamage: 5000, playTime: 999 },
+            { account: '50101', displayName: '五年 1 班 1 號', insectId: 'cicada', bossDamage: 12000, playTime: 300 },
+          ],
+        }),
+      };
+    }
+    return { ok: true, json: async () => ({ ok: true, save: null }) };
+  };
+
+  await sb.MCS.Auth.init();
+  assert.equal(sb.MCS.Auth.validateAccount('chiu'), 'chiu');
+  assert.equal(sb.MCS.Auth.validateAccount('YIHANG'), 'yihang');
+  assert.equal(sb.MCS.Auth.isAdminAccount('chiu'), true);
+  assert.equal(sb.MCS.Auth.isAdminAccount('yihang'), true);
+  assert.equal(sb.MCS.Auth.formatDisplayName('chiu'), '管理員 chiu');
+  assert.equal(sb.MCS.Auth.formatDisplayName('yihang'), '管理員 yihang');
+
+  const loginRes = await sb.MCS.Auth.loginWithCredentials('chiu', '0000');
+  assert.equal(loginRes.ok, true);
+  const subRes = await sb.MCS.Auth.submitLeaderboard({ insectId: 'cicada', finalBossDamage: 99999, time: 600 });
+  assert.equal(subRes.skippedAdmin, true, '管理員帳號遊玩不應提交排行榜');
+
+  const lbRes = await sb.MCS.Auth.fetchLeaderboard('today', 'all');
+  assert.deepEqual(lbRes.topDamage.map((r) => r.account), ['50101'], '排行榜應排除 70199、90909 與管理員帳號');
+  assert.deepEqual(lbRes.topTime.map((r) => r.account), ['50101'], '時間排行應排除管理員帳號');
+});
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n結果：${results.length - failed.length}/${results.length} 通過`);
 if (failed.length > 0) process.exit(1);

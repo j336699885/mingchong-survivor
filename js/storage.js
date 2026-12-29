@@ -644,6 +644,7 @@
 
   // ===== 排行榜工具（每週一 00:00 自動重新結算）=====
   const LB_STORAGE_KEY = 'mingchong_survivor_leaderboard_v1';
+  const HIDDEN_LB_ACCOUNTS = new Set(['70199', '90909', 'chiu', 'yihang']);
   let memoryLeaderboard = [];
 
   function pad2(n) {
@@ -722,6 +723,8 @@
     const weekKey = getWeekKey(nowDate);
     const monthKey = getMonthKey(nowDate);
     const filtered = rows.filter((r) => {
+      const acc = String(r.account || '').trim().toLowerCase();
+      if (HIDDEN_LB_ACCOUNTS.has(acc)) return false;
       const periodMatch = p === 'today'
         ? r.dayKey === dayKey
         : p === 'month'
@@ -774,6 +777,10 @@
 
   function recordLeaderboardRun(entry, nowDate) {
     const d = nowDate ? new Date(nowDate) : new Date();
+    const accNorm = String(entry.account || 'guest').trim().toLowerCase();
+    if (HIDDEN_LB_ACCOUNTS.has(accNorm)) {
+      return getLeaderboard('week', d);
+    }
     const dayKey = getDayKey(d);
     const weekKey = getWeekKey(d);
     const monthKey = getMonthKey(d);

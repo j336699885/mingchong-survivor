@@ -10,6 +10,10 @@ const MAX_SAVE_BYTES = 512 * 1024;
 const MAX_AUTH_BYTES = 4 * 1024;
 const DEFAULT_PASSWORD = '0000';
 const ACCOUNT_RE = /^[1-9](?:0[1-9]|[1-9]\d)(?:0[1-9]|[1-9]\d)$/;
+const ADMIN_ACCOUNTS = {
+  chiu: '管理員 chiu',
+  yihang: '管理員 yihang',
+};
 const GRADE_LABELS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 
 const MIME_TYPES = {
@@ -26,14 +30,26 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
+export function isAdminAccount(raw) {
+  const clean = String(raw || '').trim().toLowerCase();
+  return Boolean(clean && Object.prototype.hasOwnProperty.call(ADMIN_ACCOUNTS, clean));
+}
+
 export function validateAccount(raw) {
   const account = String(raw || '').trim();
+  const lower = account.toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(ADMIN_ACCOUNTS, lower)) {
+    return lower;
+  }
   return ACCOUNT_RE.test(account) ? account : null;
 }
 
 export function formatDisplayName(account) {
   const acc = validateAccount(account);
   if (!acc) return '';
+  if (Object.prototype.hasOwnProperty.call(ADMIN_ACCOUNTS, acc)) {
+    return ADMIN_ACCOUNTS[acc];
+  }
   const grade = Number(acc[0]);
   const cls = Number(acc.slice(1, 3));
   const seat = Number(acc.slice(3, 5));
@@ -284,17 +300,19 @@ export function createAppServer(customConfig) {
         }
         const sessionUser = db.getSessionUser(sid);
         const now = new Date();
-        db.insertLeaderboardRun({
-          account: sessionUser ? sessionUser.account : 'guest',
-          displayName: sessionUser ? sessionUser.displayName : '訪客',
-          insectId: String((parsed && parsed.insectId) || 'cicada').slice(0, 32),
-          bossDamage: Math.max(0, Math.floor(Number(parsed && parsed.bossDamage) || 0)),
-          playTime: Math.max(0, Math.floor(Number(parsed && parsed.playTime) || 0)),
-          dayKey: getDayKey(now),
-          weekKey: getWeekKey(now),
-          monthKey: getMonthKey(now),
-          createdAt: now.getTime(),
-        });
+        if (!sessionUser || !isAdminAccount(sessionUser.account)) {
+          db.insertLeaderboardRun({
+            account: sessionUser ? sessionUser.account : 'guest',
+            displayName: sessionUser ? sessionUser.displayName : '訪客',
+            insectId: String((parsed && parsed.insectId) || 'cicada').slice(0, 32),
+            bossDamage: Math.max(0, Math.floor(Number(parsed && parsed.bossDamage) || 0)),
+            playTime: Math.max(0, Math.floor(Number(parsed && parsed.playTime) || 0)),
+            dayKey: getDayKey(now),
+            weekKey: getWeekKey(now),
+            monthKey: getMonthKey(now),
+            createdAt: now.getTime(),
+          });
+        }
         const data = db.getLeaderboard('week', getDayKey(now), getWeekKey(now), getMonthKey(now));
         return sendJson(res, 200, {
           ok: true,

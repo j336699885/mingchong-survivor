@@ -134,7 +134,10 @@
       const status = MCS.Auth.getStatus();
       if (status.authenticated && status.user) {
         const displayName = status.user.displayName || status.user.account;
-        barLabel.textContent = '🎓 ' + displayName + '（' + status.user.account + '）';
+        const isAdmin = MCS.Auth.isAdminAccount && MCS.Auth.isAdminAccount(status.user.account);
+        barLabel.textContent = isAdmin
+          ? '👑 ' + displayName + '（不計入排行榜）'
+          : '🎓 ' + displayName + '（' + status.user.account + '）';
         loginBtn.classList.add('hidden');
         logoutBtn.classList.remove('hidden');
         if (syncBtn) {
@@ -2664,12 +2667,17 @@
       }
       if ($('login-account')) {
         $('login-account').addEventListener('input', (e) => {
-          const digits = String(e.target.value || '').replace(/\D+/g, '').slice(0, 5);
-          if (e.target.value !== digits) e.target.value = digits;
+          const raw = String(e.target.value || '').trim();
+          const cleaned = /^[a-zA-Z]/.test(raw)
+            ? raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16)
+            : raw.replace(/\D+/g, '').slice(0, 5);
+          if (e.target.value !== cleaned) e.target.value = cleaned;
           const preview = $('login-account-preview');
-          if (digits.length === 5 && MCS.Auth.validateAccount(digits)) {
-            preview.textContent = '👉 ' + MCS.Auth.formatDisplayName(digits);
-          } else if (digits.length === 5) {
+          const valid = MCS.Auth.validateAccount(cleaned);
+          if (valid) {
+            const isAdmin = MCS.Auth.isAdminAccount && MCS.Auth.isAdminAccount(valid);
+            preview.textContent = '👉 ' + MCS.Auth.formatDisplayName(valid) + (isAdmin ? '（管理員・不上榜）' : '');
+          } else if (/^\d{5}$/.test(cleaned)) {
             preview.textContent = '⚠ 班級或座號不可為 00';
           } else {
             preview.textContent = '';

@@ -24,8 +24,12 @@ async function runTests() {
   assert.equal(validateAccount('10101'), '10101');
   assert.equal(validateAccount('61230'), '61230');
   assert.equal(validateAccount('90305'), '90305');
+  assert.equal(validateAccount('chiu'), 'chiu');
+  assert.equal(validateAccount('YIHANG'), 'yihang');
   assert.equal(formatDisplayName('50101'), '五年 1 班 1 號');
   assert.equal(formatDisplayName('61230'), '六年 12 班 30 號');
+  assert.equal(formatDisplayName('chiu'), '管理員 chiu');
+  assert.equal(formatDisplayName('yihang'), '管理員 yihang');
   for (const bad of ['', '5010', '501011', '00101', '50001', '50100', 'abcde']) {
     assert.equal(validateAccount(bad), null, `應拒絕非法帳號: ${bad}`);
   }
@@ -159,6 +163,62 @@ async function runTests() {
     assert.equal(lbMonth.topDamage.length, 3);
     assert.ok(lbMonth.nextMonthResetMs > Date.now());
     console.log('✅ 後端 /api/leaderboard 本日／本週／本月／分年級排行與重置時間驗證通過');
+
+    // 管理員帳號 chiu / yihang 登入、複製 70199 / 90909 存檔與排除排行榜驗證
+    const login70199 = await login('70199', '0000');
+    const save70199 = { coins: 9999, bestKills: 888, selectedInsect: 'pinghe_gold' };
+    await fetch(`${baseUrl}/api/save`, {
+      method: 'PUT',
+      headers: { Cookie: login70199.cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ save: save70199 }),
+    });
+    const login90909 = await login('90909', '0000');
+    const save90909 = { coins: 8888, bestKills: 777, selectedInsect: 'kingcricket' };
+    await fetch(`${baseUrl}/api/save`, {
+      method: 'PUT',
+      headers: { Cookie: login90909.cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ save: save90909 }),
+    });
+
+    const copyChiu = app.db.copyAccountSave('70199', 'chiu', '管理員 chiu');
+    const copyYihang = app.db.copyAccountSave('90909', 'yihang', '管理員 yihang');
+    assert.equal(copyChiu.ok, true);
+    assert.equal(copyYihang.ok, true);
+
+    const loginChiu = await login('chiu', '0000');
+    assert.equal(loginChiu.status, 200);
+    assert.equal(loginChiu.data.user.account, 'chiu');
+    assert.equal(loginChiu.data.user.displayName, '管理員 chiu');
+    const chiuSaveRes = await (await fetch(`${baseUrl}/api/save`, { headers: { Cookie: loginChiu.cookie } })).json();
+    assert.deepEqual(chiuSaveRes.save, save70199);
+
+    const loginYihang = await login('yihang', '0000');
+    assert.equal(loginYihang.status, 200);
+    assert.equal(loginYihang.data.user.account, 'yihang');
+    assert.equal(loginYihang.data.user.displayName, '管理員 yihang');
+    const yihangSaveRes = await (await fetch(`${baseUrl}/api/save`, { headers: { Cookie: loginYihang.cookie } })).json();
+    assert.deepEqual(yihangSaveRes.save, save90909);
+
+    // 70199、90909、chiu、yihang 皆不可出現在排行榜
+    await fetch(`${baseUrl}/api/leaderboard`, {
+      method: 'POST',
+      headers: { Cookie: loginChiu.cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ insectId: 'pinghe_gold', bossDamage: 999999, playTime: 9999 }),
+    });
+    await fetch(`${baseUrl}/api/leaderboard`, {
+      method: 'POST',
+      headers: { Cookie: login70199.cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ insectId: 'cicada', bossDamage: 888888, playTime: 8888 }),
+    });
+    const lbAfterAdmin = await (await fetch(`${baseUrl}/api/leaderboard?period=today`)).json();
+    const lbAccounts = new Set([
+      ...lbAfterAdmin.topDamage.map((r) => r.account),
+      ...lbAfterAdmin.topTime.map((r) => r.account),
+    ]);
+    for (const hidden of ['70199', '90909', 'chiu', 'yihang']) {
+      assert.equal(lbAccounts.has(hidden), false, `排行榜不應顯示 ${hidden}`);
+    }
+    console.log('✅ 管理員帳號 chiu / yihang 登入、資料複製與排行榜排除驗證通過');
   } finally {
     await app.close();
   }
