@@ -1337,6 +1337,19 @@ await testAsync('裝備擴容三方案：精簡編碼無損還原、批次分解
   assert.equal(loadSmall.ok, true);
   assert.equal(loadSmall.save.coins, 123);
   assert.deepEqual(loadSmall.save.equipmentInventory, []);
+
+  // GAS 排行榜裝備快照寫入、讀取與舊版 8 欄相容驗證
+  const lbSubmitRes = JSON.parse(gasSb.handleSubmitScore({
+    account: '50101',
+    displayName: '五年 1 班 1 號',
+    insectId: 'cicada',
+    bossDamage: 42000,
+    playTime: 650,
+    gear: [{ slot: 'weapon', rarity: 'UR', level: 10 }],
+  }));
+  assert.equal(lbSubmitRes.ok, true);
+  assert.equal(lbSubmitRes.topDamage[0].insectId, 'cicada');
+  assert.deepEqual(lbSubmitRes.topDamage[0].gear, [{ slot: 'weapon', rarity: 'UR', level: 10 }]);
 });
 
 test('敵人放大20%、地圖道具與紅燈籠圖示繪製、扭蛋雙池100連抽', () => {
@@ -1887,6 +1900,46 @@ test('裝備自動升階穿戴（同級不替換、高級自動穿上）與已�
   assert.equal(S.equipItem('eq_1').ok, false);
   assert.equal(S.dismantleEquip(upDraw.results[0].item.uid).ok, false);
   assert.equal(S.getEquippedItem('cicada', 'weapon').uid, upDraw.results[0].item.uid);
+});
+
+await testAsync('排行榜紀錄通關角色與裝備快照（本機＋雲端提交）', async () => {
+  const ls = {};
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/auth.js']);
+  sb.localStorage = {
+    getItem: (k) => (k in ls ? ls[k] : null),
+    setItem: (k, v) => { ls[k] = String(v); },
+    removeItem: (k) => { delete ls[k]; },
+  };
+  const S = sb.MCS.Storage;
+  const A = sb.MCS.Auth;
+  await A.init();
+  await A.loginWithCredentials('50101', '0000');
+
+  S.get().equipmentInventory = [
+    { uid: 'eq_1', insectId: 'cicada', slot: 'weapon', rarity: 'UR', level: 8, obtainedAt: 100 },
+    { uid: 'eq_2', insectId: 'cicada', slot: 'chest', rarity: 'SSR', level: 5, obtainedAt: 200 },
+  ];
+  assert.equal(S.equipItem('eq_1').ok, true);
+  assert.equal(S.equipItem('eq_2').ok, true);
+
+  const res = await A.submitLeaderboard({ insectId: 'cicada', finalBossDamage: 65000, time: 710 });
+  assert.equal(res.topDamage[0].insectId, 'cicada');
+  assert.deepEqual(res.topDamage[0].gear, [
+    { slot: 'weapon', rarity: 'UR', level: 8 },
+    { slot: 'chest', rarity: 'SSR', level: 5 },
+  ]);
+
+  // 舊版未附帶 gear 的紀錄應回傳 gear: null（不誤判成 0 件）
+  S.recordLeaderboardRun({
+    account: '50102',
+    displayName: '五年 1 班 2 號',
+    insectId: 'cricket',
+    bossDamage: 12000,
+    playTime: 320,
+  });
+  const lb = S.getLeaderboard('week');
+  const row50102 = lb.topDamage.find((r) => r.account === '50102');
+  assert.equal(row50102.gear, null);
 });
 
 const failed = results.filter((r) => !r.ok);

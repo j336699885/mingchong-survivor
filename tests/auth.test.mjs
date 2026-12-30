@@ -117,11 +117,16 @@ async function runTests() {
     assert.equal(srvRes.status, 404);
     console.log('✅ 靜態檔白名單已阻擋 server/ 存取');
 
-    // 排行榜 API（本日／本週最多傷害與單次最長遊玩時間）
+    // 排行榜 API（本日／本週最多傷害與單次最長遊玩時間，含角色與裝備快照）
     await fetch(`${baseUrl}/api/leaderboard`, {
       method: 'POST',
       headers: { Cookie: loginA2.cookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ insectId: 'cicada', bossDamage: 32000, playTime: 650 }),
+      body: JSON.stringify({
+        insectId: 'cicada',
+        bossDamage: 32000,
+        playTime: 650,
+        gear: [{ slot: 'weapon', rarity: 'UR', level: 7 }],
+      }),
     });
     const loginB2 = await login('50102', '0000');
     await fetch(`${baseUrl}/api/leaderboard`, {
@@ -146,6 +151,7 @@ async function runTests() {
     assert.equal(lbGrade5.topDamage.length, 2);
     assert.equal(lbGrade5.topDamage[0].account, '50101');
     assert.equal(lbGrade5.topDamage[0].bossDamage, 32000);
+    assert.deepEqual(lbGrade5.topDamage[0].gear, [{ slot: 'weapon', rarity: 'UR', level: 7 }]);
     assert.equal(lbGrade5.topTime[0].account, '50102');
     assert.equal(lbGrade5.topTime[0].playTime, 720);
 

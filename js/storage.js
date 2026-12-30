@@ -719,6 +719,34 @@
     return /^[1-9]$/.test(g) ? g : 'all';
   }
 
+  function normalizeLeaderboardGear(rawGear) {
+    if (rawGear === null || rawGear === undefined || rawGear === '') return null;
+    let list = rawGear;
+    if (typeof rawGear === 'string') {
+      const txt = rawGear.trim();
+      if (!txt) return null;
+      try {
+        list = JSON.parse(txt);
+      } catch (_) {
+        return null;
+      }
+    }
+    if (!Array.isArray(list)) return null;
+    const D = MCS.Data;
+    const out = [];
+    const seenSlots = new Set();
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const slot = String(item.slot || '').trim();
+      const rarity = String(item.rarity || '').trim();
+      if (!D.EQUIP_SLOT_MAP[slot] || !D.EQUIP_RARITY_MAP[rarity] || seenSlots.has(slot)) continue;
+      seenSlots.add(slot);
+      const level = Math.max(0, Math.min(D.EQUIP_MAX_LEVEL, Math.floor(Number(item.level) || 0)));
+      out.push({ slot, rarity, level });
+    }
+    return out;
+  }
+
   function aggregateLeaderboard(rows, period, nowDate, grade) {
     const p = period === 'today' ? 'today' : period === 'month' ? 'month' : 'week';
     const g = normalizeLbGrade(grade);
@@ -797,6 +825,7 @@
       insectId: String(entry.insectId || 'cicada'),
       bossDamage: Math.max(0, Math.floor(Number(entry.bossDamage) || 0)),
       playTime: Math.max(0, Math.floor(Number(entry.playTime) || 0)),
+      gear: normalizeLeaderboardGear(entry.gear),
       dayKey,
       weekKey,
       monthKey,

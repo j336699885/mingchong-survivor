@@ -96,7 +96,7 @@
     function hideAllModals() {
       const ids = [
         'scr-levelup', 'scr-chest', 'scr-five-evo', 'scr-bugdex', 'scr-upgrades',
-        'scr-gacha', 'scr-vault', 'scr-achievements', 'scr-pause', 'scr-result', 'scr-login', 'scr-recipes', 'scr-leaderboard', 'scr-confirm', 'scr-guide',
+        'scr-gacha', 'scr-vault', 'scr-achievements', 'scr-pause', 'scr-result', 'scr-login', 'scr-recipes', 'scr-leaderboard', 'scr-lb-char', 'scr-confirm', 'scr-guide',
       ];
       for (const id of ids) {
         const el = $(id);
@@ -2331,6 +2331,95 @@
       5: '五年級', 6: '六年級', 7: '七年級', 8: '八年級', 9: '九年級',
     };
 
+    function openLeaderboardCharInfo(row) {
+      if (!row || !$('scr-lb-char') || !$('lb-char-body')) return;
+      const D = MCS.Data;
+      const SP = MCS.Sprites;
+      const ins = D.INSECT_MAP[row.insectId] || D.INSECTS[0];
+      const startWep = ins ? D.WEAPON_MAP[ins.startWeapon] : null;
+      const portraitHtml = SP && SP.getCharacterIconHtml
+        ? SP.getCharacterIconHtml(ins.id, { size: 74, className: 'dex-thumb' })
+        : '<div style="font-size:2.4rem">🦗</div>';
+
+      const hasGearSnapshot = Array.isArray(row.gear);
+      const gearMap = new Map();
+      const totalBonuses = {
+        maxHp: 0, might: 0, crit: 0, cooldown: 0, area: 0,
+        speed: 0, magnet: 0, xpMult: 0, armor: 0, regen: 0, luck: 0,
+      };
+      if (hasGearSnapshot) {
+        for (const g of row.gear) {
+          if (!g || !D.EQUIP_SLOT_MAP[g.slot] || !D.EQUIP_RARITY_MAP[g.rarity]) continue;
+          gearMap.set(g.slot, g);
+          const st = D.getEquipStats(g);
+          for (const [k, v] of Object.entries(st)) {
+            if (typeof totalBonuses[k] === 'number') totalBonuses[k] += v;
+          }
+        }
+      }
+
+      const accText = row.account && row.account !== 'guest' ? '（' + escapeHtml(row.account) + '）' : '';
+      const playerHtml =
+        '<div class="lb-char-player">' +
+        '<div><b>👤 ' + escapeHtml(row.displayName || row.account || '訪客') + accText + '</b></div>' +
+        '<div style="font-size:0.84rem;font-weight:800;color:var(--teal-dark)">' +
+        '⚡ 傷害 ' + (Number(row.bossDamage) || 0).toLocaleString() + '｜⏱ 存活 ' + formatTime(Number(row.playTime) || 0) +
+        '</div></div>';
+
+      const heroHtml =
+        '<div class="lb-char-hero">' +
+        '<div style="flex-shrink:0">' + portraitHtml + '</div>' +
+        '<div class="lb-char-hero-info">' +
+        '<h3><span class="rarity-badge rarity-' + escapeHtml(ins.rarity) + '" style="font-size:0.7rem;padding:2px 6px;vertical-align:middle">' + escapeHtml(ins.rarity) + '</span> ' +
+        escapeHtml(ins.name + '・' + ins.species) + '</h3>' +
+        '<div class="muted" style="font-size:0.84rem;font-weight:700">' + escapeHtml(ins.order + '｜' + ins.role) +
+        (startWep ? '｜起始招式：' + escapeHtml(startWep.name) : '') + '</div>' +
+        '<div style="margin-top:4px;font-size:0.84rem;font-weight:900;color:var(--coral)">✨ 天賦：' + escapeHtml(ins.traitText) + '</div>' +
+        '</div></div>';
+
+      let gearSectionHtml = '';
+      if (!hasGearSnapshot) {
+        gearSectionHtml =
+          '<div class="vault-summary muted" style="margin-top:8px">此筆為舊版排行榜紀錄，當時尚未記錄裝備快照。</div>';
+      } else {
+        const equippedCount = gearMap.size;
+        const summaryText = equippedCount > 0
+          ? '總裝備加成（' + equippedCount + '/7 件）：' + D.formatEquipStatsText(totalBonuses)
+          : '本場出戰時尚未穿戴專屬裝備（0/7 件）';
+        const slotsHtml = D.EQUIP_SLOTS.map((sl) => {
+          const eq = gearMap.get(sl.id);
+          if (!eq) {
+            const emptyIcon = renderEquipIcon(sl.id, 'EMPTY', 34) || sl.emoji;
+            return (
+              '<div class="lb-char-slot empty">' +
+              emptyIcon +
+              '<div class="lb-char-slot-info"><b>' + escapeHtml(sl.name) + '</b><small>未穿戴</small></div>' +
+              '</div>'
+            );
+          }
+          const icon = renderEquipIcon(sl.id, eq.rarity, 36) || sl.emoji;
+          const itemObj = { insectId: ins.id, slot: sl.id, rarity: eq.rarity, level: eq.level };
+          const statsText = D.formatEquipStatsText(D.getEquipStats(itemObj));
+          return (
+            '<div class="lb-char-slot rarity-border-' + eq.rarity + '">' +
+            icon +
+            '<div class="lb-char-slot-info">' +
+            '<b><span class="rarity-badge rarity-' + eq.rarity + '" style="font-size:0.6rem;padding:1px 5px">' + eq.rarity + ' +' + eq.level + '</span> ' +
+            escapeHtml(D.getEquipDisplayName(itemObj)) + '</b>' +
+            '<small>' + escapeHtml(sl.name) + '｜' + escapeHtml(statsText) + '</small>' +
+            '</div></div>'
+          );
+        }).join('');
+        gearSectionHtml =
+          '<div style="font-weight:900;color:var(--teal-dark);margin-bottom:4px">⚔️ 通關使用裝備（' + equippedCount + '/7）</div>' +
+          '<div class="vault-summary muted">' + escapeHtml(summaryText) + '</div>' +
+          '<div class="lb-char-slots">' + slotsHtml + '</div>';
+      }
+
+      $('lb-char-body').innerHTML = playerHtml + heroHtml + gearSectionHtml;
+      $('scr-lb-char').classList.remove('hidden');
+    }
+
     function renderLbList(el, list, valueFormatter, myAccount, grade) {
       if (!el) return;
       if (!list || list.length === 0) {
@@ -2346,15 +2435,28 @@
         const ins = D.INSECT_MAP[r.insectId];
         const insName = ins ? ins.name : r.insectId;
         const isMe = myAccount && r.account === myAccount;
+        const gearCount = Array.isArray(r.gear) ? r.gear.length : null;
+        const btnLabel = gearCount !== null ? ('🦗 角色裝備(' + gearCount + ')') : '🦗 角色資訊';
         return (
           '<div class="lb-row' + (isMe ? ' me' : '') + '">' +
           '<span class="lb-rank">' + medal + '</span>' +
-          '<div class="lb-who"><b>' + escapeHtml(r.displayName || r.account) + '</b>' +
+          '<div class="lb-who">' +
+          '<div class="lb-who-top"><b>' + escapeHtml(r.displayName || r.account) + '</b>' +
+          '<button type="button" class="lb-inspect-btn" data-lb-idx="' + i + '" title="查看通關角色與裝備資訊">' + btnLabel + '</button></div>' +
           '<small>' + escapeHtml(insName) + (r.account && r.account !== 'guest' ? '・' + escapeHtml(r.account) : '') + '</small></div>' +
           '<span class="lb-score">' + valueFormatter(r) + '</span>' +
           '</div>'
         );
       }).join('');
+
+      el.querySelectorAll('button[data-lb-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          MCS.Audio.unlock();
+          MCS.Audio.playClick();
+          const row = list[Number(btn.dataset.lbIdx)];
+          if (row) openLeaderboardCharInfo(row);
+        });
+      });
     }
 
     async function openLeaderboard(period, grade) {
@@ -3311,6 +3413,8 @@
           } else if (!$('scr-vault').classList.contains('hidden')) {
             $('scr-vault').classList.add('hidden');
             refreshMenu();
+          } else if ($('scr-lb-char') && !$('scr-lb-char').classList.contains('hidden')) {
+            $('scr-lb-char').classList.add('hidden');
           } else if (!$('scr-leaderboard').classList.contains('hidden')) {
             $('scr-leaderboard').classList.add('hidden');
             refreshMenu();

@@ -47,6 +47,7 @@ export function createDb(dbPath) {
       insect_id TEXT NOT NULL,
       boss_damage INTEGER NOT NULL DEFAULT 0,
       play_time INTEGER NOT NULL DEFAULT 0,
+      gear_json TEXT,
       day_key TEXT NOT NULL,
       week_key TEXT NOT NULL,
       created_at INTEGER NOT NULL
@@ -54,6 +55,11 @@ export function createDb(dbPath) {
     CREATE INDEX IF NOT EXISTS idx_lb_week ON leaderboard_runs(week_key);
     CREATE INDEX IF NOT EXISTS idx_lb_day ON leaderboard_runs(day_key);
   `);
+
+  const lbCols = db.prepare('PRAGMA table_info(leaderboard_runs)').all();
+  if (!lbCols.some((c) => c.name === 'gear_json')) {
+    db.exec('ALTER TABLE leaderboard_runs ADD COLUMN gear_json TEXT');
+  }
 
   const stmtUpsertUser = db.prepare(`
     INSERT INTO users (account, display_name, created_at, last_login_at)
@@ -90,18 +96,18 @@ export function createDb(dbPath) {
 
   const stmtPurgeSessions = db.prepare('DELETE FROM sessions WHERE expires_at <= ?');
   const stmtInsertLb = db.prepare(`
-    INSERT INTO leaderboard_runs (account, display_name, insect_id, boss_damage, play_time, day_key, week_key, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO leaderboard_runs (account, display_name, insect_id, boss_damage, play_time, gear_json, day_key, week_key, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const stmtPurgeOldLb = db.prepare('DELETE FROM leaderboard_runs WHERE week_key != ? AND substr(day_key, 1, 7) != ?');
   const stmtGetLbByDay = db.prepare(
-    'SELECT account, display_name, insect_id, boss_damage, play_time, day_key, week_key, created_at FROM leaderboard_runs WHERE day_key = ?'
+    'SELECT account, display_name, insect_id, boss_damage, play_time, gear_json, day_key, week_key, created_at FROM leaderboard_runs WHERE day_key = ?'
   );
   const stmtGetLbByWeek = db.prepare(
-    'SELECT account, display_name, insect_id, boss_damage, play_time, day_key, week_key, created_at FROM leaderboard_runs WHERE week_key = ?'
+    'SELECT account, display_name, insect_id, boss_damage, play_time, gear_json, day_key, week_key, created_at FROM leaderboard_runs WHERE week_key = ?'
   );
   const stmtGetLbByMonth = db.prepare(
-    'SELECT account, display_name, insect_id, boss_damage, play_time, day_key, week_key, created_at FROM leaderboard_runs WHERE substr(day_key, 1, 7) = ?'
+    'SELECT account, display_name, insect_id, boss_damage, play_time, gear_json, day_key, week_key, created_at FROM leaderboard_runs WHERE substr(day_key, 1, 7) = ?'
   );
 
   function formatUser(row) {
@@ -173,6 +179,7 @@ export function createDb(dbPath) {
       const accNorm = String(entry.account || 'guest').trim().toLowerCase();
       if (HIDDEN_LEADERBOARD_ACCOUNTS.has(accNorm)) return;
       const mKey = entry.monthKey || String(entry.dayKey || '').slice(0, 7);
+      const gearJson = Array.isArray(entry.gear) ? JSON.stringify(entry.gear) : null;
       stmtPurgeOldLb.run(entry.weekKey, mKey);
       stmtInsertLb.run(
         String(entry.account || 'guest'),
@@ -180,6 +187,7 @@ export function createDb(dbPath) {
         String(entry.insectId || 'cicada'),
         Math.max(0, Math.floor(Number(entry.bossDamage) || 0)),
         Math.max(0, Math.floor(Number(entry.playTime) || 0)),
+        gearJson,
         entry.dayKey,
         entry.weekKey,
         entry.createdAt || Date.now()
@@ -243,12 +251,20 @@ export function createDb(dbPath) {
         const accStr = String(row.account || 'guest');
         if (HIDDEN_LEADERBOARD_ACCOUNTS.has(accStr.trim().toLowerCase())) continue;
         if (g !== 'all' && (!/^[1-9]\d{4}$/.test(accStr) || accStr[0] !== g)) continue;
+        let gear = null;
+        if (row.gear_json) {
+          try {
+            const parsedGear = JSON.parse(row.gear_json);
+            if (Array.isArray(parsedGear)) gear = parsedGear;
+          } catch (_) {}
+        }
         const item = {
           account: row.account,
           displayName: row.display_name,
           insectId: row.insect_id,
           bossDamage: row.boss_damage,
           playTime: row.play_time,
+          gear,
           dayKey: row.day_key,
           weekKey: row.week_key,
           createdAt: row.created_at,

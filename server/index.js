@@ -30,6 +30,25 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
+const VALID_EQUIP_SLOTS = new Set(['weapon', 'hands', 'legs', 'head', 'chest', 'abdomen', 'accessory']);
+const VALID_EQUIP_RARITIES = new Set(['N', 'R', 'SR', 'SSR', 'UR']);
+
+function sanitizeLeaderboardGear(rawGear) {
+  if (!Array.isArray(rawGear)) return null;
+  const out = [];
+  const seen = new Set();
+  for (const g of rawGear) {
+    if (!g || typeof g !== 'object') continue;
+    const slot = String(g.slot || '').trim();
+    const rarity = String(g.rarity || '').trim();
+    if (!VALID_EQUIP_SLOTS.has(slot) || !VALID_EQUIP_RARITIES.has(rarity) || seen.has(slot)) continue;
+    seen.add(slot);
+    const level = Math.max(0, Math.min(10, Math.floor(Number(g.level) || 0)));
+    out.push({ slot, rarity, level });
+  }
+  return out;
+}
+
 export function isAdminAccount(raw) {
   const clean = String(raw || '').trim().toLowerCase();
   return Boolean(clean && Object.prototype.hasOwnProperty.call(ADMIN_ACCOUNTS, clean));
@@ -307,6 +326,7 @@ export function createAppServer(customConfig) {
             insectId: String((parsed && parsed.insectId) || 'cicada').slice(0, 32),
             bossDamage: Math.max(0, Math.floor(Number(parsed && parsed.bossDamage) || 0)),
             playTime: Math.max(0, Math.floor(Number(parsed && parsed.playTime) || 0)),
+            gear: sanitizeLeaderboardGear(parsed && parsed.gear),
             dayKey: getDayKey(now),
             weekKey: getWeekKey(now),
             monthKey: getMonthKey(now),

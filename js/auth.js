@@ -608,17 +608,39 @@
     });
   }
 
+  function buildLeaderboardGearSnapshot(insectId) {
+    const D = MCS.Data;
+    const S = MCS.Storage;
+    if (!D || !Array.isArray(D.EQUIP_SLOTS) || !S || typeof S.getEquippedItem !== 'function') {
+      return [];
+    }
+    const gear = [];
+    for (const sl of D.EQUIP_SLOTS) {
+      const eq = S.getEquippedItem(insectId, sl.id);
+      if (eq) {
+        gear.push({
+          slot: sl.id,
+          rarity: eq.rarity,
+          level: Math.max(0, Math.floor(Number(eq.level) || 0)),
+        });
+      }
+    }
+    return gear;
+  }
+
   async function submitLeaderboard(summary) {
     if (!summary) return null;
     if (isAuthenticated() && isAdminAccount(user.account)) {
       return { ok: true, skippedAdmin: true };
     }
+    const insectId = summary.insectId || 'cicada';
     const entry = {
       account: isAuthenticated() ? user.account : 'guest',
       displayName: isAuthenticated() ? user.displayName : '訪客',
-      insectId: summary.insectId || 'cicada',
+      insectId,
       bossDamage: Math.max(0, Math.floor(Number(summary.finalBossDamage) || 0)),
       playTime: Math.max(0, Math.floor(Number(summary.time) || 0)),
+      gear: Array.isArray(summary.gear) ? summary.gear : buildLeaderboardGearSnapshot(insectId),
     };
 
     if (mode === 'gas') {

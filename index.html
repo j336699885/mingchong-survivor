@@ -66,16 +66,16 @@
       ]
     }
   </script>
-  <link rel="stylesheet" href="css/style.css?v=20261230b" />
-  <script defer src="js/data.js?v=20261230b"></script>
-  <script defer src="js/storage.js?v=20261230b"></script>
-  <script defer src="js/cloud-config.js?v=20261230b"></script>
-  <script defer src="js/auth.js?v=20261230b"></script>
-  <script defer src="js/audio.js?v=20261230b"></script>
-  <script defer src="js/sprites.js?v=20261230b"></script>
-  <script defer src="js/engine.js?v=20261230b"></script>
-  <script defer src="js/ui.js?v=20261230b"></script>
-  <script defer src="js/main.js?v=20261230b"></script>
+  <link rel="stylesheet" href="css/style.css?v=20261230c" />
+  <script defer src="js/data.js?v=20261230c"></script>
+  <script defer src="js/storage.js?v=20261230c"></script>
+  <script defer src="js/cloud-config.js?v=20261230c"></script>
+  <script defer src="js/auth.js?v=20261230c"></script>
+  <script defer src="js/audio.js?v=20261230c"></script>
+  <script defer src="js/sprites.js?v=20261230c"></script>
+  <script defer src="js/engine.js?v=20261230c"></script>
+  <script defer src="js/ui.js?v=20261230c"></script>
+  <script defer src="js/main.js?v=20261230c"></script>
 </head>
 <body>
   <canvas id="game-canvas" aria-label="鳴蟲倖存者遊戲畫面"></canvas>
@@ -583,6 +583,17 @@
           <div id="lb-time-list" class="lb-list"></div>
         </div>
       </div>
+    </div>
+  </section>
+
+  <!-- ===== 排行榜選手角色與裝備資訊 ===== -->
+  <section id="scr-lb-char" class="modal modal-top hidden" role="dialog" aria-modal="true" aria-labelledby="lb-char-title">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2 id="lb-char-title">🦗 選手角色與裝備資訊</h2>
+        <button type="button" class="btn small secondary" data-close="scr-lb-char">關閉</button>
+      </div>
+      <div id="lb-char-body"></div>
     </div>
   </section>
 

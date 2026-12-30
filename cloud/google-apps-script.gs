@@ -43,7 +43,19 @@ var LB_HEADERS = [
   '遊玩秒數',
   '日期',
   '週次',
+  '裝備快照',
 ];
+
+var VALID_EQUIP_SLOTS = {
+  weapon: true,
+  hands: true,
+  legs: true,
+  head: true,
+  chest: true,
+  abdomen: true,
+  accessory: true,
+};
+var VALID_EQUIP_RARITIES = { N: true, R: true, SR: true, SSR: true, UR: true };
 
 var SAVE_HEADERS = [
   '帳號',
@@ -151,8 +163,44 @@ function ensureSheet(name, headers) {
     sheet.appendRow(headers);
     sheet.setFrozenRows(1);
     sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+  } else if (sheet.getLastColumn() < headers.length) {
+    var curCols = sheet.getLastColumn();
+    var missing = headers.slice(curCols);
+    if (missing.length > 0) {
+      var hdrRange = sheet.getRange(1, curCols + 1, 1, missing.length);
+      hdrRange.setValues([missing]);
+      hdrRange.setFontWeight('bold');
+    }
   }
   return sheet;
+}
+
+function sanitizeLeaderboardGear(raw) {
+  if (Object.prototype.toString.call(raw) !== '[object Array]') return null;
+  var out = [];
+  var seen = {};
+  for (var i = 0; i < raw.length; i++) {
+    var g = raw[i];
+    if (!g || typeof g !== 'object') continue;
+    var slot = String(g.slot || '').trim();
+    var rarity = String(g.rarity || '').trim();
+    if (!VALID_EQUIP_SLOTS[slot] || !VALID_EQUIP_RARITIES[rarity] || seen[slot]) continue;
+    seen[slot] = true;
+    var level = Math.max(0, Math.min(10, Math.floor(Number(g.level) || 0)));
+    out.push({ slot: slot, rarity: rarity, level: level });
+  }
+  return out;
+}
+
+function parseLeaderboardGearCell(val) {
+  if (val === null || val === undefined) return null;
+  var txt = String(val).trim();
+  if (!txt) return null;
+  try {
+    return sanitizeLeaderboardGear(JSON.parse(txt));
+  } catch (_) {
+    return null;
+  }
 }
 
 function readLeaderboardRows() {
@@ -170,12 +218,14 @@ function readLeaderboardRows() {
     var playTime = Math.max(0, Math.floor(Number(row[5]) || 0));
     var dayKey = normalizeSheetDateCell(row[6]);
     var weekKey = normalizeSheetDateCell(row[7]);
+    var gear = parseLeaderboardGearCell(row[8]);
     rows.push({
       account: account,
       displayName: displayName,
       insectId: insectId,
       bossDamage: bossDamage,
       playTime: playTime,
+      gear: gear,
       dayKey: dayKey,
       weekKey: weekKey,
     });
@@ -317,13 +367,16 @@ function handleSubmitScore(body) {
   var timeStr = Utilities.formatDate(now, TZ, 'yyyy-MM-dd HH:mm:ss');
   var dayKey = getDayKey(now);
   var weekKey = getWeekKey(now);
+  var gear = sanitizeLeaderboardGear(body.gear);
+  var gearStr = gear ? JSON.stringify(gear) : '';
 
   var sheet = ensureSheet(SHEET_LB, LB_HEADERS);
   var nextRow = sheet.getLastRow() + 1;
-  // 先設定帳號、日期、週次欄為純文字格式，避免試算表吃掉前導零或轉成日期物件
+  // 先設定帳號、日期、週次、裝備快照欄為純文字格式，避免試算表吃掉前導零或轉成日期物件
   sheet.getRange(nextRow, 2).setNumberFormat('@');
   sheet.getRange(nextRow, 7).setNumberFormat('@');
   sheet.getRange(nextRow, 8).setNumberFormat('@');
+  sheet.getRange(nextRow, 9).setNumberFormat('@');
   sheet.getRange(nextRow, 1, 1, LB_HEADERS.length).setValues([[
     timeStr,
     account,
@@ -333,6 +386,7 @@ function handleSubmitScore(body) {
     playTime,
     dayKey,
     weekKey,
+    gearStr,
   ]]);
 
   return jsonOut(buildLeaderboardResponse('week', now));
