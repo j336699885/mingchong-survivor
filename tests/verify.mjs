@@ -960,7 +960,7 @@ test('7 部位專屬冠名裝備、5 稀有度、+10 10倍數強化與收藏庫�
   assert.equal(S.get().coins, coinsBeforeDis + disRes.refund);
   assert.equal(S.get().equipmentInventory.length, 2);
 
-  // 重載存檔驗證裝備與強化皆保留，且可一鍵全部卸下
+  // 重載存檔驗證裝備與強化皆保留，且已穿戴裝備不可脫下（防破壞保護）
   S.load();
   const persisted = S.get().equipmentInventory.find((x) => x.uid === 'eq_1');
   assert.ok(persisted && persisted.level === 10);
@@ -968,8 +968,10 @@ test('7 部位專屬冠名裝備、5 稀有度、+10 10倍數強化與收藏庫�
   assert.equal(autoRes.equippedCount, 2);
   assert.equal(S.getCharacterGearBonuses('cicada').equippedCount, 2);
   const unequipAllRes = S.unequipAllCharacter('cicada');
-  assert.equal(unequipAllRes.count, 2);
-  assert.equal(S.getCharacterGearBonuses('cicada').equippedCount, 0);
+  assert.equal(unequipAllRes.ok, false);
+  assert.equal(unequipAllRes.reason, 'cannot_unequip');
+  assert.equal(S.unequipSlot('cicada', 'weapon').ok, false);
+  assert.equal(S.getCharacterGearBonuses('cicada').equippedCount, 2, '已穿戴裝備不可脫下');
 });
 
 test('BOSS 所在方向提示（畫面外邊緣夾取、距離、方向角與渲染無例外）', () => {
@@ -1832,6 +1834,59 @@ await testAsync('管理員帳號 chiu / yihang 與 70199 / 90909 排行榜排除
   await sb.MCS.Auth.loginWithCredentials('70199', '0000');
   assert.equal(sb.MCS.Storage.get().coins, 120, '被重置的 70199 登入後應回到初始 120 金音幣');
   assert.equal(sb.MCS.Storage.get().runsPlayed, 0, '被重置的 70199 登入後場次應歸零');
+});
+
+test('裝備自動升階穿戴（同級不替換、高級自動穿上）與已裝備不可脫下／降級保護', () => {
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js']);
+  const D = sb.MCS.Data;
+  const S = sb.MCS.Storage;
+  S.reset();
+  S.get().coins = 50000;
+
+  // 先手動替 cicada weapon 裝上 R +0，並放入同級 R +0 與低級 N +0 作為對照
+  S.get().equipmentInventory = [
+    { uid: 'eq_1', insectId: 'cicada', slot: 'weapon', rarity: 'R', level: 0, obtainedAt: 100 },
+    { uid: 'eq_2', insectId: 'cicada', slot: 'weapon', rarity: 'R', level: 0, obtainedAt: 200 },
+    { uid: 'eq_3', insectId: 'cicada', slot: 'weapon', rarity: 'N', level: 0, obtainedAt: 300 },
+  ];
+  S.get().nextEquipSeq = 4;
+  assert.equal(S.equipItem('eq_1').ok, true);
+
+  // 同等級與較低等級不可替換覆蓋
+  const sameSwap = S.equipItem('eq_2');
+  assert.equal(sameSwap.ok, false);
+  assert.equal(sameSwap.reason, 'cannot_downgrade');
+  const lowSwap = S.equipItem('eq_3');
+  assert.equal(lowSwap.ok, false);
+  assert.equal(lowSwap.reason, 'cannot_downgrade');
+  assert.equal(S.getEquippedItem('cicada', 'weapon').uid, 'eq_1');
+
+  // 模擬透過裝備扭蛋取得同等級 R（對 cicada weapon）：不應自動替換 eq_1
+  // 權重：N(40), R(30), SR(18), SSR(9), UR(3)，總 100；roll=0.5 落在 R
+  // pool: unlockedInsects[0] = 'cicada' (0.0), slot[0] = 'weapon' (0.0)
+  let seq = [0.5, 0.0, 0.0, 0.0];
+  let idx = 0;
+  const sameDraw = S.rollEquipGacha(1, () => seq[idx++ % seq.length]);
+  assert.equal(sameDraw.ok, true);
+  assert.equal(sameDraw.results[0].item.rarity, 'R');
+  assert.equal(sameDraw.results[0].autoEquipped, false, '取得同等級裝備不應自動替換');
+  assert.equal(S.getEquippedItem('cicada', 'weapon').uid, 'eq_1');
+
+  // 模擬取得更高級裝備 UR（roll=0.99 -> UR）：應自動穿上並取代 eq_1
+  seq = [0.99, 0.0, 0.0, 0.0];
+  idx = 0;
+  const upDraw = S.rollEquipGacha(1, () => seq[idx++ % seq.length]);
+  assert.equal(upDraw.ok, true);
+  assert.equal(upDraw.results[0].item.rarity, 'UR');
+  assert.equal(upDraw.results[0].autoEquipped, true, '取得更高級裝備應自動穿上');
+  assert.equal(S.getEquippedItem('cicada', 'weapon').uid, upDraw.results[0].item.uid);
+
+  // 已穿上的 UR 裝備不可脫下、不可降級、也不可分解
+  assert.equal(S.unequipSlot('cicada', 'weapon').ok, false);
+  assert.equal(S.unequipAllCharacter('cicada').ok, false);
+  assert.equal(S.equipItem('eq_1').ok, false);
+  assert.equal(S.dismantleEquip(upDraw.results[0].item.uid).ok, false);
+  assert.equal(S.getEquippedItem('cicada', 'weapon').uid, upDraw.results[0].item.uid);
 });
 
 const failed = results.filter((r) => !r.ok);

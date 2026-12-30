@@ -752,9 +752,6 @@
       if ($('btn-bugdex-auto-equip')) {
         $('btn-bugdex-auto-equip').disabled = ownedForChar.length === 0;
       }
-      if ($('btn-bugdex-unequip-all')) {
-        $('btn-bugdex-unequip-all').disabled = bonuses.equippedCount === 0;
-      }
 
       const slotsEl = $('bugdex-gear-slots');
       if (slotsEl) {
@@ -766,7 +763,7 @@
           if (eq) {
             return (
               '<button type="button" class="vault-slot dex-gear-slot filled rarity-border-' + eq.rarity + (isActiveSlot ? ' active-slot' : '') +
-              '" data-dex-slot="' + sl.id + '" title="點擊更換或卸下「' + escapeHtml(sl.name) + '」">' +
+              '" data-dex-slot="' + sl.id + '" title="點擊查看或升級「' + escapeHtml(sl.name) + '」（已穿戴裝備無法卸下）">' +
               '<span class="rarity-badge rarity-' + eq.rarity + '" style="font-size:0.58rem;padding:1px 4px">' + eq.rarity + ' +' + eq.level + '</span>' +
               '<span class="vault-slot-icon">' + icon + '</span>' +
               '<b>' + escapeHtml(sl.name) + '</b>' +
@@ -797,8 +794,8 @@
       const summaryEl = $('bugdex-gear-summary');
       if (summaryEl) {
         summaryEl.textContent = bonuses.equippedCount > 0
-          ? '裝備加成（點選部位即可穿脫）：' + D.formatEquipStatsText(bonuses)
-          : '尚未穿戴專屬裝備（點選上方部位即可直接穿戴或前往抽取）';
+          ? '裝備加成（自動穿上更高級・已裝備鎖定不可卸下）：' + D.formatEquipStatsText(bonuses)
+          : '尚未穿戴專屬裝備（點選上方部位即可穿戴，抽出更高級裝備也會自動穿上）';
       }
 
       const pickerEl = $('bugdex-gear-picker');
@@ -829,9 +826,12 @@
           const rarDef = D.EQUIP_RARITY_MAP[item.rarity];
           const icon = renderEquipIcon(item.slot, item.rarity, 36) || slotDef.emoji;
           const statText = D.formatEquipStatsText(D.getEquipStats(item));
+          const canUpgrade = !curEq || (MCS.Storage.canReplaceEquippedItem && MCS.Storage.canReplaceEquippedItem(item, curEq));
           const btnHtml = isEq
-            ? '<button type="button" class="btn small secondary" data-dex-unequip="' + item.uid + '">卸下</button>'
-            : '<button type="button" class="btn small primary" data-dex-equip="' + item.uid + '">' + (curEq ? '替換' : '裝備') + '</button>';
+            ? '<button type="button" class="btn small secondary" disabled title="已穿戴裝備無法卸下">🔒 裝備中</button>'
+            : canUpgrade
+              ? '<button type="button" class="btn small primary" data-dex-equip="' + item.uid + '">' + (curEq ? '升級替換' : '裝備') + '</button>'
+              : '<button type="button" class="btn small secondary" disabled title="不可替換為同級或較低階裝備">已穿更佳</button>';
           return (
             '<div class="dex-gear-cand rarity-border-' + item.rarity + (isEq ? ' is-equipped' : '') + '">' +
             icon +
@@ -847,7 +847,7 @@
 
       pickerEl.innerHTML =
         '<div class="dex-gear-picker-head">' +
-        '<b>' + slotDef.emoji + '「' + escapeHtml(slotDef.name) + '」穿脫清單</b>' +
+        '<b>' + slotDef.emoji + '「' + escapeHtml(slotDef.name) + '」專屬裝備清單</b>' +
         '<button type="button" class="btn small secondary" data-dex-picker-close="1">收合</button>' +
         '</div>' +
         listHtml;
@@ -879,17 +879,9 @@
             showToast('已穿戴「' + D.getEquipDisplayName(res.item) + '」');
             renderBugdexGear(insectId);
             refreshMenu();
+          } else if (res.reason === 'cannot_downgrade') {
+            showToast('不可替換為同級或較低階裝備');
           }
-        });
-      });
-      pickerEl.querySelectorAll('button[data-dex-unequip]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          MCS.Audio.unlock();
-          MCS.Storage.unequipSlot(insectId, bugdexGearSlot);
-          MCS.Audio.playClick();
-          showToast('已卸下「' + slotDef.name + '」裝備');
-          renderBugdexGear(insectId);
-          refreshMenu();
         });
       });
     }
@@ -1562,6 +1554,7 @@
                 '<b>' + escapeHtml(r.label) + '</b>' +
                 '<small>' + escapeHtml(slotDef ? slotDef.name : '') + '・專屬：' + escapeHtml(ins ? ins.name : '') + '</small>' +
                 '<small style="color:var(--teal-dark);font-weight:700">' + escapeHtml(statText) + '</small>' +
+                (r.autoEquipped ? '<small style="color:#b45309;font-weight:900">✨ 已自動穿上！</small>' : '') +
                 '</div>'
               );
             })
@@ -1802,11 +1795,15 @@
         const enhCost = D.getEquipEnhanceCost(item.level);
         const refund = D.getEquipDismantleValue(item);
         const statText = D.formatEquipStatsText(D.getEquipStats(item));
+        const curSlotItem = MCS.Storage.getEquippedItem(item.insectId, item.slot);
+        const canUpgrade = !curSlotItem || (MCS.Storage.canReplaceEquippedItem && MCS.Storage.canReplaceEquippedItem(item, curSlotItem));
         const equipBtnHtml = equipped
-          ? '<button type="button" class="btn small secondary" data-unequip-uid="' + item.uid + '">卸下</button>'
-          : '<button type="button" class="btn small primary" data-equip-uid="' + item.uid + '"' +
-            (ownerUnlocked ? '' : ' disabled title="需先解鎖此角色"') + '>' +
-            (ownerUnlocked ? '裝備' : '角色未解鎖') + '</button>';
+          ? '<button type="button" class="btn small secondary" disabled title="已穿戴裝備無法卸下">🔒 已裝備鎖定</button>'
+          : !ownerUnlocked
+            ? '<button type="button" class="btn small primary" disabled title="需先解鎖此角色">角色未解鎖</button>'
+            : canUpgrade
+              ? '<button type="button" class="btn small primary" data-equip-uid="' + item.uid + '">' + (curSlotItem ? '升級替換' : '裝備') + '</button>'
+              : '<button type="button" class="btn small secondary" disabled title="不可替換為同級或較低階裝備">已穿同級/更佳</button>';
         const enhBtnHtml = isMax
           ? '<button type="button" class="btn small secondary" disabled>已滿 +10</button>'
           : '<button type="button" class="btn small gold" data-enh-uid="' + item.uid + '"' +
@@ -1839,22 +1836,10 @@
             showToast('已穿戴「' + D.getEquipDisplayName(res.item) + '」');
             renderVault();
             refreshMenu();
+          } else if (res.reason === 'cannot_downgrade') {
+            showToast('不可替換為同級或較低階裝備');
           } else {
             showToast('此角色尚未解鎖，無法穿戴');
-          }
-        });
-      });
-
-      grid.querySelectorAll('button[data-unequip-uid]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          MCS.Audio.unlock();
-          const item = MCS.Storage.get().equipmentInventory.find((x) => x.uid === btn.dataset.unequipUid);
-          if (item) {
-            MCS.Storage.unequipSlot(item.insectId, item.slot);
-            MCS.Audio.playClick();
-            showToast('已卸下裝備');
-            renderVault();
-            refreshMenu();
           }
         });
       });
@@ -3037,18 +3022,6 @@
           }
         });
       }
-      if ($('btn-bugdex-unequip-all')) {
-        $('btn-bugdex-unequip-all').addEventListener('click', () => {
-          MCS.Audio.unlock();
-          const res = MCS.Storage.unequipAllCharacter(bugdexSelectedId);
-          if (res.ok && res.count > 0) {
-            MCS.Audio.playClick();
-            showToast('已卸下全部 ' + res.count + ' 件裝備');
-            renderBugdexGear(bugdexSelectedId);
-            refreshMenu();
-          }
-        });
-      }
       $('btn-bugdex-listen').addEventListener('click', () => {
         if (!MCS.Storage.get().unlockedInsects.includes(bugdexSelectedId)) return;
         MCS.Audio.unlock();
@@ -3124,6 +3097,9 @@
           const gotRare = res.results.some((r) => r.rarity === 'SSR' || r.rarity === 'UR');
           if (gotRare) MCS.Audio.playEvolve();
           else MCS.Audio.playChest();
+          if (res.results.some((r) => r.autoEquipped)) {
+            showToast('✨ 取得更高級裝備，已自動穿上！');
+          }
           renderGacha(res.results);
           refreshMenu();
           return;

@@ -917,6 +917,7 @@
 
     const item = createEquipmentItem(pickedInsId, pickedSlot, rarityObj.id, Date.now());
     s.equipmentInventory.push(item);
+    tryAutoEquipNewItem(item);
     return item;
   }
 
@@ -1224,6 +1225,7 @@
 
       const item = createEquipmentItem(pickedInsId, pickedSlot, rarityObj.id, nowBase + i);
       s.equipmentInventory.push(item);
+      const autoEquipped = tryAutoEquipNewItem(item);
 
       results.push({
         type: 'equip',
@@ -1231,11 +1233,42 @@
         item,
         label: D.getEquipDisplayName(item),
         isPity: pityHit,
+        autoEquipped,
       });
     }
 
     save();
     return { ok: true, cost, results, coins: s.coins };
+  }
+
+  function canReplaceEquippedItem(newItem, curItem) {
+    if (!newItem) return false;
+    if (!curItem) return true;
+    const D = MCS.Data;
+    const newRank = D.EQUIP_RARITY_MAP[newItem.rarity] ? D.EQUIP_RARITY_MAP[newItem.rarity].rank : 0;
+    const curRank = D.EQUIP_RARITY_MAP[curItem.rarity] ? D.EQUIP_RARITY_MAP[curItem.rarity].rank : 0;
+    if (newRank > curRank) return true;
+    if (newRank < curRank) return false;
+    return D.getEquipPowerScore(newItem) > D.getEquipPowerScore(curItem);
+  }
+
+  function tryAutoEquipNewItem(item) {
+    const s = get();
+    const D = MCS.Data;
+    if (!item || !s.unlockedInsects.includes(item.insectId)) return false;
+    const cur = getEquippedItem(item.insectId, item.slot);
+    if (!cur) {
+      if (!s.equippedGear[item.insectId]) s.equippedGear[item.insectId] = {};
+      s.equippedGear[item.insectId][item.slot] = item.uid;
+      return true;
+    }
+    const newScore = D.getEquipPowerScore(item);
+    const curScore = D.getEquipPowerScore(cur);
+    if (newScore > curScore) {
+      s.equippedGear[item.insectId][item.slot] = item.uid;
+      return true;
+    }
+    return false;
   }
 
   function findEquipItem(uid) {
@@ -1265,33 +1298,25 @@
     if (!s.unlockedInsects.includes(item.insectId)) {
       return { ok: false, reason: 'insect_locked' };
     }
+    const cur = getEquippedItem(item.insectId, item.slot);
+    if (cur && cur.uid === item.uid) {
+      return { ok: true, item, alreadyEquipped: true };
+    }
+    if (cur && !canReplaceEquippedItem(item, cur)) {
+      return { ok: false, reason: 'cannot_downgrade' };
+    }
     if (!s.equippedGear[item.insectId]) s.equippedGear[item.insectId] = {};
     s.equippedGear[item.insectId][item.slot] = item.uid;
     save();
     return { ok: true, item };
   }
 
-  function unequipSlot(insectId, slot) {
-    const s = get();
-    if (s.equippedGear[insectId] && s.equippedGear[insectId][slot]) {
-      delete s.equippedGear[insectId][slot];
-      if (Object.keys(s.equippedGear[insectId]).length === 0) {
-        delete s.equippedGear[insectId];
-      }
-      save();
-    }
-    return { ok: true };
+  function unequipSlot() {
+    return { ok: false, reason: 'cannot_unequip' };
   }
 
-  function unequipAllCharacter(insectId) {
-    const s = get();
-    if (s.equippedGear[insectId]) {
-      const count = Object.keys(s.equippedGear[insectId]).length;
-      delete s.equippedGear[insectId];
-      if (count > 0) save();
-      return { ok: true, count };
-    }
-    return { ok: true, count: 0 };
+  function unequipAllCharacter() {
+    return { ok: false, reason: 'cannot_unequip', count: 0 };
   }
 
   function autoEquipCharacter(insectId) {
@@ -1301,18 +1326,31 @@
       return { ok: false, reason: 'insect_locked' };
     }
     let equippedCount = 0;
+    const prevSlots = s.equippedGear[insectId] || {};
     const nextSlots = {};
     for (const slotDef of D.EQUIP_SLOTS) {
+      const cur = prevSlots[slotDef.id] ? findEquipItem(prevSlots[slotDef.id]) : null;
       const candidates = s.equipmentInventory.filter(
         (x) => x.insectId === insectId && x.slot === slotDef.id
       );
-      if (candidates.length === 0) continue;
+      if (candidates.length === 0) {
+        if (cur) {
+          nextSlots[slotDef.id] = cur.uid;
+          equippedCount += 1;
+        }
+        continue;
+      }
       candidates.sort((a, b) => {
         const scoreDiff = D.getEquipPowerScore(b) - D.getEquipPowerScore(a);
         if (scoreDiff !== 0) return scoreDiff;
         return b.obtainedAt - a.obtainedAt;
       });
-      nextSlots[slotDef.id] = candidates[0].uid;
+      const best = candidates[0];
+      if (!cur || D.getEquipPowerScore(best) > D.getEquipPowerScore(cur)) {
+        nextSlots[slotDef.id] = best.uid;
+      } else {
+        nextSlots[slotDef.id] = cur.uid;
+      }
       equippedCount += 1;
     }
     if (equippedCount > 0) {
@@ -1518,6 +1556,7 @@
     unequipSlot,
     unequipAllCharacter,
     autoEquipCharacter,
+    canReplaceEquippedItem,
     enhanceEquip,
     dismantleEquip,
     dismantleEquipBulk,
