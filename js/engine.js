@@ -6,7 +6,9 @@
 
   const MAX_ENEMIES = 120;
   const MAX_GEMS = 180;
-  const MAX_FLOATING_TEXT = 22;
+  const MAX_COINS = 80;
+  const MAX_PARTICLES = 90;
+  const MAX_FLOATING_TEXT = 18;
 
   function distSq(ax, ay, bx, by) {
     const dx = ax - bx;
@@ -38,6 +40,8 @@
     let hudTimer = 0;
     let viewW = 960;
     let viewH = 600;
+    const frameLanterns = [];
+    let frameLanternsReady = false;
 
     // 輸入狀態
     const keys = {};
@@ -300,8 +304,8 @@
     }
 
     function addBurstParticles(x, y, color, count) {
-      if (!state || state.particles.length > 140) return;
-      const n = Math.min(count || 5, 16);
+      if (!state || state.particles.length >= MAX_PARTICLES) return;
+      const n = Math.min(count || 5, 14, MAX_PARTICLES - state.particles.length);
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2;
         const sp = 45 + Math.random() * 120;
@@ -318,11 +322,13 @@
     }
 
     function getNearestEnemies(x, y, count) {
-      if (count === 1) {
+      const enemies = state.enemies;
+      if (count <= 1) {
         let best = null;
         let bestD2 = Infinity;
-        for (let i = 0; i < state.enemies.length; i++) {
-          const e = state.enemies[i];
+        for (let i = 0; i < enemies.length; i++) {
+          const e = enemies[i];
+          if (e.dead) continue;
           const d2 = distSq(x, y, e.x, e.y);
           if (d2 < bestD2) {
             bestD2 = d2;
@@ -331,7 +337,27 @@
         }
         return best ? [best] : [];
       }
-      const list = state.enemies.slice();
+      if (count <= 8) {
+        const best = [];
+        const bestD2 = [];
+        for (let i = 0; i < enemies.length; i++) {
+          const e = enemies[i];
+          if (e.dead) continue;
+          const d2 = distSq(x, y, e.x, e.y);
+          if (best.length < count || d2 < bestD2[best.length - 1]) {
+            let pos = best.length;
+            while (pos > 0 && d2 < bestD2[pos - 1]) pos -= 1;
+            best.splice(pos, 0, e);
+            bestD2.splice(pos, 0, d2);
+            if (best.length > count) {
+              best.pop();
+              bestD2.pop();
+            }
+          }
+        }
+        return best;
+      }
+      const list = enemies.filter((e) => !e.dead);
       list.sort((a, b) => distSq(x, y, a.x, a.y) - distSq(x, y, b.x, b.y));
       return list.slice(0, count);
     }
@@ -408,16 +434,29 @@
       const tier = enemy.xp >= 6 ? 3 : enemy.xp >= 3 ? 2 : 1;
       spawnGem(enemy.x, enemy.y, enemy.xp, tier);
 
-      // 音幣掉落
+      // 音幣掉落（超過上限自動合併至最舊金幣，避免場上 props 無限膨脹）
       if (enemy.isBoss || enemy.isElite || Math.random() < 0.28 * state.stats.luck) {
         const coinVal = Math.max(1, Math.round(enemy.coin * state.mode.coinMult));
-        state.props.push({
-          kind: 'coin',
-          x: enemy.x + (Math.random() - 0.5) * 18,
-          y: enemy.y + (Math.random() - 0.5) * 18,
-          value: coinVal,
-          phase: Math.random() * 6,
-        });
+        let coinCount = 0;
+        let oldestCoin = null;
+        for (let i = 0; i < state.props.length; i++) {
+          const pr = state.props[i];
+          if (pr.kind === 'coin') {
+            coinCount += 1;
+            if (!oldestCoin) oldestCoin = pr;
+          }
+        }
+        if (coinCount >= MAX_COINS && oldestCoin) {
+          oldestCoin.value += coinVal;
+        } else {
+          state.props.push({
+            kind: 'coin',
+            x: enemy.x + (Math.random() - 0.5) * 18,
+            y: enemy.y + (Math.random() - 0.5) * 18,
+            value: coinVal,
+            phase: Math.random() * 6,
+          });
+        }
       }
 
       // 菁英／Boss 必掉樂譜寶箱
@@ -445,20 +484,19 @@
     }
 
     function spawnGem(x, y, value, tier) {
-      if (state.props.filter((p) => p.kind === 'xp').length >= MAX_GEMS) {
-        // 合併到距離玩家最遠的既有寶石，確保物件數穩定
-        let oldest = null;
-        for (const p of state.props) {
-          if (p.kind === 'xp') {
-            oldest = p;
-            break;
-          }
+      let xpCount = 0;
+      let oldest = null;
+      for (let i = 0; i < state.props.length; i++) {
+        const pr = state.props[i];
+        if (pr.kind === 'xp') {
+          xpCount += 1;
+          if (!oldest) oldest = pr;
         }
-        if (oldest) {
-          oldest.value += value;
-          oldest.tier = 3;
-          return;
-        }
+      }
+      if (xpCount >= MAX_GEMS && oldest) {
+        oldest.value += value;
+        oldest.tier = 3;
+        return;
       }
       state.props.push({
         kind: 'xp',
@@ -756,18 +794,23 @@
         }
       } else if (w.id === 'purple_lightning') {
         const chainRange = st.range * area;
-        const pool = state.enemies.filter((e) => !e.dead);
-        if (pool.length > 0) {
-          pool.sort((a, b) => distSq(p.x, p.y, a.x, a.y) - distSq(p.x, p.y, b.x, b.y));
-        }
+        const pool = getNearestEnemies(p.x, p.y, st.strikes);
         for (let s = 0; s < st.strikes; s++) {
           let cur = pool.length > 0 ? pool[Math.min(s, pool.length - 1)] : null;
           if (!cur) {
             // 若附近沒有敵人，也能直接對範圍內最近的紅燈籠落雷擊破
-            const lanterns = state.props
-              .filter((pr) => pr.kind === 'lantern' && distSq(p.x, p.y, pr.x, pr.y) <= (chainRange * 1.25) * (chainRange * 1.25))
-              .sort((a, b) => distSq(p.x, p.y, a.x, a.y) - distSq(p.x, p.y, b.x, b.y));
-            const ltPr = lanterns[Math.min(s, lanterns.length - 1)];
+            const maxLanternR2 = (chainRange * 1.25) * (chainRange * 1.25);
+            let ltPr = null;
+            let bestLtD2 = maxLanternR2;
+            for (let i = 0; i < state.props.length; i++) {
+              const pr = state.props[i];
+              if (pr.kind !== 'lantern' || pr.deadLantern) continue;
+              const d2 = distSq(p.x, p.y, pr.x, pr.y);
+              if (d2 <= bestLtD2) {
+                bestLtD2 = d2;
+                ltPr = pr;
+              }
+            }
             if (!ltPr) break;
             const points = [{ x: p.x, y: p.y - 16 }, { x: ltPr.x, y: ltPr.y }];
             checkLanternHit(ltPr.x, ltPr.y, 44, st.dmg);
@@ -1333,7 +1376,11 @@
         state.lanternTimer = 11;
         const a = Math.random() * Math.PI * 2;
         const d = 260 + Math.random() * 180;
-        if (state.props.filter((pr) => pr.kind === 'lantern').length < 10) {
+        let lanternCount = 0;
+        for (let i = 0; i < state.props.length; i++) {
+          if (state.props[i].kind === 'lantern') lanternCount += 1;
+        }
+        if (lanternCount < 10) {
           state.props.push({
             kind: 'lantern',
             x: p.x + Math.cos(a) * d,
@@ -1343,6 +1390,14 @@
           });
         }
       }
+
+      // 快照本幀場上燈籠清單，避免各招式每幀重複掃描數百顆經驗寶石
+      frameLanterns.length = 0;
+      for (let i = 0; i < state.props.length; i++) {
+        const pr = state.props[i];
+        if (pr.kind === 'lantern' && !pr.deadLantern) frameLanterns.push(pr);
+      }
+      frameLanternsReady = true;
 
       // 主動武器冷卻與施放
       for (const w of state.weapons) {
@@ -1370,8 +1425,13 @@
         rg.r += (rg.maxR * 2.4) * dt;
         for (const e of state.enemies) {
           if (e.dead || rg.hitIds.has(e.uid)) continue;
-          const d = Math.hypot(e.x - rg.x, e.y - rg.y);
-          if (d <= rg.r + e.radius && d >= rg.r - rg.thick - e.radius - 20) {
+          const dx = e.x - rg.x;
+          const dy = e.y - rg.y;
+          const maxR = rg.r + e.radius;
+          const d2 = dx * dx + dy * dy;
+          if (d2 > maxR * maxR) continue;
+          const minR = rg.r - rg.thick - e.radius - 20;
+          if (minR <= 0 || d2 >= minR * minR) {
             rg.hitIds.add(e.uid);
             damageEnemy(e, rg.dmg, rg.weaponId, { knock: rg.knock, slow: rg.slow });
           }
@@ -1481,12 +1541,16 @@
         if (doDmg) tn.tickTimer = 0.25;
         for (const e of state.enemies) {
           if (e.dead) continue;
-          const d = Math.hypot(e.x - tn.x, e.y - tn.y);
-          if (d <= tn.r + e.radius) {
-            if (d > 8 && e.knockResist < 0.85) {
+          const ex = tn.x - e.x;
+          const ey = tn.y - e.y;
+          const maxR = tn.r + e.radius;
+          const d2 = ex * ex + ey * ey;
+          if (d2 <= maxR * maxR) {
+            if (d2 > 64 && e.knockResist < 0.85) {
+              const d = Math.sqrt(d2);
               const pull = tn.pull * (1 - e.knockResist) * dt;
-              e.x += ((tn.x - e.x) / d) * pull;
-              e.y += ((tn.y - e.y) / d) * pull;
+              e.x += (ex / d) * pull;
+              e.y += (ey / d) * pull;
             }
             if (doDmg) damageEnemy(e, tn.dmg, tn.weaponId, { knock: 0 });
           }
@@ -1591,7 +1655,7 @@
         }
         const dx = p.x - e.x;
         const dy = p.y - e.y;
-        const d = Math.hypot(dx, dy) || 1;
+        const d = Math.sqrt(dx * dx + dy * dy) || 1;
         e.x += (dx / d) * sp * dt;
         e.y += (dy / d) * sp * dt;
         if (Math.abs(dx) > 2) e.facing = dx > 0 ? 1 : -1;
@@ -1606,8 +1670,9 @@
             const sdy = e.y - o.y;
             const minD = (e.radius + o.radius) * 0.72;
             if (Math.abs(sdx) < minD && Math.abs(sdy) < minD) {
-              const sd = Math.hypot(sdx, sdy) || 0.1;
-              if (sd < minD) {
+              const sd2 = sdx * sdx + sdy * sdy;
+              if (sd2 < minD * minD) {
+                const sd = Math.sqrt(sd2) || 0.1;
                 const push = (minD - sd) * 0.25;
                 e.x += (sdx / sd) * push;
                 e.y += (sdy / sd) * push;
@@ -1790,6 +1855,9 @@
         if (ft.life <= 0) state.floatingTexts.splice(i, 1);
       }
 
+      frameLanternsReady = false;
+      frameLanterns.length = 0;
+
       // 定期更新 HUD（約每 0.1 秒）
       hudTimer += dt;
       if (hudTimer >= 0.1) {
@@ -1803,9 +1871,10 @@
       const maxR2 = (r + 16) * (r + 16);
       const minR2 = o.minR > 0 ? o.minR * o.minR : 0;
       const hasCone = o.ang !== undefined && o.arc !== undefined;
-      for (let i = state.props.length - 1; i >= 0; i--) {
-        const pr = state.props[i];
-        if (pr.kind !== 'lantern') continue;
+      const list = frameLanternsReady ? frameLanterns : state.props;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const pr = list[i];
+        if (pr.kind !== 'lantern' || pr.deadLantern) continue;
         if (o.hitSet && o.hitSet.has(pr)) continue;
         const d2 = distSq(x, y, pr.x, pr.y);
         if (d2 > maxR2 || (minR2 > 0 && d2 < minR2)) continue;
@@ -1818,7 +1887,9 @@
         if (o.hitSet) o.hitSet.add(pr);
         pr.hp -= dmg;
         if (pr.hp <= 0) {
-          state.props.splice(i, 1);
+          pr.deadLantern = true;
+          const propIdx = state.props.indexOf(pr);
+          if (propIdx !== -1) state.props.splice(propIdx, 1);
           addBurstParticles(pr.x, pr.y, '#ffd166', 8);
           const roll = Math.random();
           if (roll < 0.4) {
@@ -2398,19 +2469,37 @@
       }
       ctx.globalAlpha = 1;
 
-      // 傷害浮字
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      for (const ft of state.floatingTexts) {
-        ctx.globalAlpha = clamp(ft.life / ft.maxLife, 0, 1);
-        ctx.font = '900 ' + Math.round(15 * ft.scale) + 'px "Microsoft JhengHei", sans-serif';
-        ctx.strokeStyle = '#173b2e';
-        ctx.lineWidth = 3.5;
-        ctx.strokeText(ft.text, ft.x + ox, ft.y + oy);
-        ctx.fillStyle = ft.color;
-        ctx.fillText(ft.text, ft.x + ox, ft.y + oy);
+      // 傷害浮字（分大小字型避免每幀重設 ctx.font，一般傷字用陰影代替耗時的 strokeText）
+      if (state.floatingTexts.length > 0) {
+        const FONT_SM = '900 14px "Microsoft JhengHei", sans-serif';
+        const FONT_LG = '900 19px "Microsoft JhengHei", sans-serif';
+        let curFont = '';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const ft of state.floatingTexts) {
+          const isLarge = ft.scale > 1.1;
+          const nextFont = isLarge ? FONT_LG : FONT_SM;
+          if (curFont !== nextFont) {
+            ctx.font = nextFont;
+            curFont = nextFont;
+          }
+          const alpha = clamp(ft.life / ft.maxLife, 0, 1);
+          const fx = ft.x + ox;
+          const fy = ft.y + oy;
+          ctx.globalAlpha = alpha;
+          if (isLarge) {
+            ctx.strokeStyle = '#173b2e';
+            ctx.lineWidth = 3.5;
+            ctx.strokeText(ft.text, fx, fy);
+          } else {
+            ctx.fillStyle = '#173b2e';
+            ctx.fillText(ft.text, fx + 1.5, fy + 1.5);
+          }
+          ctx.fillStyle = ft.color;
+          ctx.fillText(ft.text, fx, fy);
+        }
+        ctx.globalAlpha = 1;
       }
-      ctx.globalAlpha = 1;
 
       // BOSS 所在方向提示（螢幕邊緣指向箭頭與距離，場內顯示頭頂標記）
       const bossInds = getBossIndicators();
@@ -2520,7 +2609,7 @@
           pauseRendered = true;
         }
       } else if (!state) {
-        if (ts - lastIdleRenderTs >= 85) {
+        if (ts - lastIdleRenderTs >= 140) {
           lastIdleRenderTs = ts;
           render();
         }

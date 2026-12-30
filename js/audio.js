@@ -12,6 +12,7 @@
   let lastGemAt = 0;
   let waveAnalyser = null;
   let activeCallTimer = null;
+  let sharedNoiseBuffer = null;
 
   function ensureContext() {
     if (typeof root === 'undefined') return null;
@@ -73,18 +74,27 @@
     return osc;
   }
 
+  function getNoiseBuffer(c) {
+    if (sharedNoiseBuffer && sharedNoiseBuffer.sampleRate === c.sampleRate) {
+      return sharedNoiseBuffer;
+    }
+    const len = Math.max(2048, Math.floor(c.sampleRate * 0.5));
+    const buf = c.createBuffer(1, len, c.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    sharedNoiseBuffer = buf;
+    return buf;
+  }
+
   function noiseBurst(startOffset, duration, filterFreq, q, gainVal, destNode) {
     const c = ensureContext();
     if (!c) return;
     const t0 = c.currentTime + (startOffset || 0);
-    const sampleCount = Math.max(128, Math.floor(c.sampleRate * duration));
-    const buf = c.createBuffer(1, sampleCount, c.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < sampleCount; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
+    const dur = Math.max(0.02, Math.min(0.48, duration || 0.05));
     const src = c.createBufferSource();
-    src.buffer = buf;
+    src.buffer = getNoiseBuffer(c);
 
     const filter = c.createBiquadFilter();
     filter.type = 'bandpass';
@@ -93,14 +103,13 @@
 
     const g = c.createGain();
     g.gain.setValueAtTime(0.0001, t0);
-    g.gain.linearRampToValueAtTime(gainVal, t0 + Math.min(0.02, duration * 0.2));
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+    g.gain.linearRampToValueAtTime(gainVal, t0 + Math.min(0.02, dur * 0.2));
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
 
     src.connect(filter);
     filter.connect(g);
     g.connect(destNode || masterGain);
-    src.start(t0);
-    src.stop(t0 + duration + 0.02);
+    src.start(t0, 0, dur + 0.02);
   }
 
   // 全部鳴蟲與江湖蟀王專屬物理合成叫聲（依 soundType 映射；bellcricket 支援氣溫 18–32°C 調節！）

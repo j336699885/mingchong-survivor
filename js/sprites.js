@@ -141,6 +141,8 @@
   let cachedBgPatternImg = null;
   const ICON_IMG_CACHE = Object.create(null);
   const BAKED_CANVAS_CACHE = Object.create(null);
+  const BAKED_ENEMY_CACHE = Object.create(null);
+  const BAKED_PROP_CACHE = Object.create(null);
   const GLOW_SPRITE_CACHE = Object.create(null);
 
   function getCachedImage(src) {
@@ -176,6 +178,74 @@
     if (a < 1) c.globalAlpha = a;
     c.drawImage(img, 0, 0, w, h);
     BAKED_CANVAS_CACHE[key] = cv;
+    return cv;
+  }
+
+  // 預烘烤含地面陰影／受擊閃白的敵人畫布，減少每隻敵人每幀 save/restore 與 ellipse 呼叫
+  function getBakedEnemySprite(type, box, hitFlash) {
+    const src = ENEMY_SRCS[type];
+    if (!src || typeof document === 'undefined' || !document.createElement) return null;
+    const baseTex = getBakedSprite(src, Math.round(box * 1.5), 1);
+    if (!baseTex || !baseTex.width) return null;
+    const key = type + '|' + box + '|' + (hitFlash ? '1' : '0');
+    if (BAKED_ENEMY_CACHE[key]) return BAKED_ENEMY_CACHE[key];
+
+    const iw = baseTex.width;
+    const ih = baseTex.height;
+    const fit = Math.min(box / iw, box / ih);
+    const dw = Math.max(8, Math.round(iw * fit));
+    const dh = Math.max(8, Math.round(ih * fit));
+    const cw = Math.max(dw + 8, Math.round(box * 1.1));
+    const ch = Math.max(dh + 16, Math.round(box * 1.15));
+
+    const cv = document.createElement('canvas');
+    cv.width = cw;
+    cv.height = ch;
+    const c = cv.getContext('2d');
+    if (!c) return null;
+    const cx = cw / 2;
+    const cy = ch / 2;
+
+    c.fillStyle = 'rgba(10, 28, 20, 0.25)';
+    c.beginPath();
+    c.ellipse(cx, cy + 14, 14, 5, 0, 0, Math.PI * 2);
+    c.fill();
+
+    c.drawImage(baseTex, cx - dw / 2, cy - dh / 2 - 2, dw, dh);
+    if (hitFlash) {
+      c.globalCompositeOperation = 'source-atop';
+      c.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      c.fillRect(0, 0, cw, ch);
+    }
+    BAKED_ENEMY_CACHE[key] = cv;
+    return cv;
+  }
+
+  // 預烘烤含外圍微光圈的道具／經驗寶石畫布，渲染時只需單次 drawImage
+  function getBakedPropSprite(kind, iconSize, auraColor) {
+    const src = PROP_ICON_SRCS[kind];
+    if (!src || typeof document === 'undefined' || !document.createElement) return null;
+    const baseTex = getBakedSprite(src, Math.round(iconSize * 1.4), 1);
+    if (!baseTex || !baseTex.width) return null;
+    const key = kind + '|' + iconSize;
+    if (BAKED_PROP_CACHE[key]) return BAKED_PROP_CACHE[key];
+
+    const pad = Math.ceil(iconSize * 0.22);
+    const dim = iconSize + pad * 2;
+    const cv = document.createElement('canvas');
+    cv.width = dim;
+    cv.height = dim;
+    const c = cv.getContext('2d');
+    if (!c) return null;
+    const half = dim / 2;
+    if (auraColor) {
+      c.fillStyle = auraColor;
+      c.beginPath();
+      c.arc(half, half, iconSize * 0.56, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.drawImage(baseTex, pad, pad, iconSize, iconSize);
+    BAKED_PROP_CACHE[key] = cv;
     return cv;
   }
 
@@ -1266,6 +1336,58 @@
     const slowed = o.slowed || false;
     const bob = Math.sin(t * 9 + (o.phase || 0)) * 2;
 
+    const box = ENEMY_BASE_SIZES[type] || 48;
+    const baked = ENEMY_SRCS[type] ? getBakedEnemySprite(type, box, hitFlash) : null;
+    if (baked) {
+      const dw = baked.width * scale;
+      const dh = baked.height * scale;
+      if (flip === 1 && !isElite && !slowed && type !== 'eternal_boss') {
+        ctx.drawImage(baked, x - dw / 2, y + bob - dh / 2, dw, dh);
+        return;
+      }
+      ctx.save();
+      ctx.translate(x, y + bob);
+      if (flip === -1) ctx.scale(-1, 1);
+      if (isElite) {
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 3 * scale;
+        ctx.beginPath();
+        ctx.arc(0, 2 * scale, 22 * scale, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (type === 'eternal_boss') {
+        const auraR = (44 + Math.sin(t * 7) * 4) * scale;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.85)';
+        ctx.lineWidth = 3.5 * scale;
+        ctx.beginPath();
+        ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.rotate(t * 2.2);
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2.6 * scale;
+        for (let i = 0; i < 6; i++) {
+          const a = (Math.PI * 2 * i) / 6;
+          ctx.beginPath();
+          ctx.arc(0, 0, auraR - 6 * scale, a, a + 0.55);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if (slowed) {
+        ctx.fillStyle = 'rgba(123, 223, 242, 0.28)';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2 * scale;
+        ctx.beginPath();
+        ctx.arc(0, 0, box * 0.44 * scale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.drawImage(baked, -dw / 2, -dh / 2, dw, dh);
+      ctx.restore();
+      return;
+    }
+
     ctx.save();
     ctx.translate(x, y + bob);
     ctx.scale(scale * flip, scale);
@@ -1285,8 +1407,7 @@
       ctx.stroke();
     }
 
-    // 優先使用預烘烤 Nano Banana 精緻敵人／Boss 精靈圖（零即時縮放消耗）
-    const box = ENEMY_BASE_SIZES[type] || 48;
+    // 未建立離屏貼圖時（例如 Node headless 測試或貼圖尚未載入）走原本貼圖／向量備援
     const enemyTex = ENEMY_SRCS[type] ? getBakedSprite(ENEMY_SRCS[type], Math.round(box * 1.45), 1) : null;
     if (enemyTex) {
       if (type === 'eternal_boss') {
@@ -1775,10 +1896,14 @@
     ctx.restore();
   }
 
-  // 夏夜森林草地背景（無縫程序式瓦片，零外部圖檔）
+  // 夏夜森林草地背景（快速整數雜湊＋預烘烤圖磚，降低每幀三角函數運算）
   function seededRand(n) {
-    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
-    return x - Math.floor(x);
+    let h = (n ^ 61) ^ (n >>> 16);
+    h = Math.imul(h, 9);
+    h = h ^ (h >>> 4);
+    h = Math.imul(h, 0x27d4eb2d);
+    h = h ^ (h >>> 15);
+    return (h >>> 0) / 4294967296;
   }
 
   function drawBackground(ctx, camX, camY, w, h, t) {
@@ -1873,8 +1998,6 @@
   // 繪製寶石 / 道具 / 紅木補給燈籠 / 樂譜寶箱（優先使用精細繪圖 PNG，並保留向量繪圖作為備援）
   function drawProp(ctx, prop, x, y, t) {
     const bob = Math.sin(t * 5 + (prop.phase || 0)) * 2.5;
-    ctx.save();
-    ctx.translate(x, y + bob);
 
     let iconKey = null;
     let iconSize = 28;
@@ -1913,6 +2036,16 @@
       pulseScale = 1 + Math.sin(t * 4 + (prop.phase || 0)) * 0.05;
     }
 
+    const bakedProp = iconKey ? getBakedPropSprite(iconKey, iconSize, auraColor) : null;
+    if (bakedProp) {
+      const dw = bakedProp.width * pulseScale;
+      const dh = bakedProp.height * pulseScale;
+      ctx.drawImage(bakedProp, x - dw / 2, y + bob - dh / 2, dw, dh);
+      return;
+    }
+
+    ctx.save();
+    ctx.translate(x, y + bob);
     const spriteTex = iconKey ? getBakedSprite(PROP_ICON_SRCS[iconKey], Math.round(iconSize * 1.4), 1) : null;
     if (spriteTex) {
       if (pulseScale !== 1) ctx.scale(pulseScale, pulseScale);

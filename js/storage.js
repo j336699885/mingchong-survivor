@@ -1110,7 +1110,7 @@
   }
 
   // 夏夜扭蛋屋（支援保底必出未解鎖鳴蟲）
-  function rollGacha(count, rngFn) {
+  function rollGacha(count, rngFn, nowDate) {
     const rand = rngFn || Math.random;
     const D = MCS.Data;
     const s = get();
@@ -1120,7 +1120,7 @@
 
     s.coins -= cost;
     const results = [];
-    ensureDailyState().progress.gacha += n;
+    ensureDailyState(nowDate).progress.gacha += n;
 
     for (let i = 0; i < n; i++) {
       s.gachaPulls += 1;
@@ -1216,7 +1216,7 @@
     };
   }
 
-  function rollEquipGacha(count, rngFn) {
+  function rollEquipGacha(count, rngFn, nowDate) {
     const rand = rngFn || Math.random;
     const D = MCS.Data;
     const s = get();
@@ -1229,7 +1229,7 @@
 
     const highRarities = D.EQUIP_RARITIES.filter((r) => r.rank >= 3); // SR, SSR, UR
     s.coins -= cost;
-    ensureDailyState().progress.gacha += n;
+    ensureDailyState(nowDate).progress.gacha += n;
     const nowBase = Date.now();
     const results = [];
 

@@ -77,7 +77,17 @@
     let pendingLbSubmit = null;
     let waveBuf = new Uint8Array(128);
     let menuAnimId = null;
+    let menuPreviewTimer = null;
     let lastUiPreviewAt = 0;
+    let lastHudXpPct = -1;
+    let lastHudLevel = '';
+    let lastHudTime = '';
+    let lastHudKills = '';
+    let lastHudCoins = '';
+    let lastHudWave = '';
+    let lastHudBossKey = '';
+    let lastHudWeaponsKey = '';
+    let lastHudPassivesKey = '';
     let bossBannerTimer = null;
     let lastLevelChoices = null;
     let chestOpenedAt = 0;
@@ -117,7 +127,17 @@
         $('scr-menu').classList.remove('hidden');
         $('hud').classList.add('hidden');
         refreshMenu();
+        ensurePreviewLoop();
       } else {
+        lastHudXpPct = -1;
+        lastHudLevel = '';
+        lastHudTime = '';
+        lastHudKills = '';
+        lastHudCoins = '';
+        lastHudWave = '';
+        lastHudBossKey = '';
+        lastHudWeaponsKey = '';
+        lastHudPassivesKey = '';
         $('scr-menu').classList.add('hidden');
         $('hud').classList.remove('hidden');
       }
@@ -274,7 +294,35 @@
       if ($('btn-pause-sfx')) $('btn-pause-sfx').textContent = sfxText;
     }
 
+    function ensurePreviewLoop() {
+      if (menuAnimId !== null) return;
+      if (menuPreviewTimer !== null) {
+        clearTimeout(menuPreviewTimer);
+        menuPreviewTimer = null;
+      }
+      if (typeof root.requestAnimationFrame === 'function') {
+        menuAnimId = root.requestAnimationFrame(drawPreviewLoops);
+      }
+    }
+
     function drawPreviewLoops() {
+      menuAnimId = null;
+      const menuEl = $('scr-menu');
+      const dexEl = $('scr-bugdex');
+      const fiveEl = $('scr-five-evo');
+      const menuVis = Boolean(menuEl && !menuEl.classList.contains('hidden'));
+      const dexVis = Boolean(dexEl && !dexEl.classList.contains('hidden'));
+      const fiveVis = Boolean(fiveEl && !fiveEl.classList.contains('hidden') && fiveEvoState);
+
+      if (!menuVis && !dexVis && !fiveVis) {
+        // 實戰中無預覽彈窗開啟時休眠（180ms 低頻檢查），避免空轉消耗 rAF
+        menuPreviewTimer = setTimeout(() => {
+          menuPreviewTimer = null;
+          ensurePreviewLoop();
+        }, 180);
+        return;
+      }
+
       const nowMs = performance.now();
       const t = nowMs / 1000;
       const shouldDrawMenuOrDex = nowMs - lastUiPreviewAt >= 38;
@@ -282,7 +330,7 @@
 
       // 主選單夥伴動態預覽（約 26fps 且圖鑑未覆蓋時才重繪，降低主畫面與選單 CPU 負擔）
       const menuCanvas = $('menu-partner-canvas');
-      if (shouldDrawMenuOrDex && menuCanvas && !$('scr-menu').classList.contains('hidden')) {
+      if (shouldDrawMenuOrDex && menuCanvas && menuVis) {
         const ctx = menuCanvas.getContext('2d');
         ctx.clearRect(0, 0, menuCanvas.width, menuCanvas.height);
         const goldGlow = MCS.Sprites.getGlowSprite && MCS.Sprites.getGlowSprite('gold');
@@ -306,7 +354,7 @@
       }
 
       // 圖鑑角色預覽 & 示波器波形
-      if (shouldDrawMenuOrDex && !$('scr-bugdex').classList.contains('hidden')) {
+      if (shouldDrawMenuOrDex && dexVis) {
         const dCanvas = $('bugdex-sprite-canvas');
         if (dCanvas) {
           const ctx = dCanvas.getContext('2d');
@@ -348,7 +396,7 @@
 
       // 五種金色招式集齊大合奏動畫
       const fiveCanvas = $('five-evo-canvas');
-      if (fiveCanvas && $('scr-five-evo') && !$('scr-five-evo').classList.contains('hidden') && fiveEvoState) {
+      if (fiveCanvas && fiveVis) {
         drawFiveEvoCanvas(fiveCanvas, t, fiveEvoState);
       }
 
@@ -540,74 +588,118 @@
       }
     }
 
-    // 局內 HUD 更新
+    // 局內 HUD 更新（快取比對，僅在數值或招式變動時更新 DOM，避免每秒重建 10 次圖示造成卡頓）
     function updateHud(info) {
       const D = MCS.Data;
       const pct = Math.min(100, Math.round((info.xp / info.xpNext) * 100));
-      $('hud-xp-fill').style.width = pct + '%';
-      $('hud-level').textContent = 'Lv.' + info.level;
-      $('hud-time').textContent = formatTime(info.elapsed);
-      $('hud-kills').textContent = info.kills;
-      $('hud-coins').textContent = info.coins;
-      $('hud-wave').textContent = info.endless ? '無盡夏夜・' + info.waveLabel : info.waveLabel;
+      if (pct !== lastHudXpPct) {
+        lastHudXpPct = pct;
+        $('hud-xp-fill').style.width = pct + '%';
+      }
+      const lvText = 'Lv.' + info.level;
+      if (lvText !== lastHudLevel) {
+        lastHudLevel = lvText;
+        $('hud-level').textContent = lvText;
+      }
+      const timeText = formatTime(info.elapsed);
+      if (timeText !== lastHudTime) {
+        lastHudTime = timeText;
+        $('hud-time').textContent = timeText;
+      }
+      const killsText = String(info.kills);
+      if (killsText !== lastHudKills) {
+        lastHudKills = killsText;
+        $('hud-kills').textContent = killsText;
+      }
+      const coinsText = String(info.coins);
+      if (coinsText !== lastHudCoins) {
+        lastHudCoins = coinsText;
+        $('hud-coins').textContent = coinsText;
+      }
+      const waveText = info.endless ? '無盡夏夜・' + info.waveLabel : info.waveLabel;
+      if (waveText !== lastHudWave) {
+        lastHudWave = waveText;
+        $('hud-wave').textContent = waveText;
+      }
 
       const bossBar = $('boss-bar');
       if (info.boss) {
-        bossBar.classList.remove('hidden');
-        bossBar.classList.toggle('is-eternal', Boolean(info.boss.unbeatable));
-        if (info.boss.unbeatable) {
-          $('boss-name').textContent = '⚡ ' + info.boss.name + '（無法擊敗）｜累計傷害：' + (info.boss.totalDamage || 0).toLocaleString();
-          $('boss-hp-fill').style.width = '100%';
-        } else {
-          $('boss-name').textContent = info.boss.name;
-          const bp = Math.max(0, Math.min(100, (info.boss.hp / info.boss.maxHp) * 100));
+        const bp = info.boss.unbeatable
+          ? 100
+          : Math.max(0, Math.min(100, Math.round((info.boss.hp / info.boss.maxHp) * 1000) / 10));
+        const bossTitle = info.boss.unbeatable
+          ? '⚡ ' + info.boss.name + '（無法擊敗）｜累計傷害：' + (info.boss.totalDamage || 0).toLocaleString()
+          : info.boss.name;
+        const bossKey = (info.boss.unbeatable ? 'E|' : 'N|') + bossTitle + '|' + bp;
+        if (bossKey !== lastHudBossKey) {
+          lastHudBossKey = bossKey;
+          bossBar.classList.remove('hidden');
+          bossBar.classList.toggle('is-eternal', Boolean(info.boss.unbeatable));
+          $('boss-name').textContent = bossTitle;
           $('boss-hp-fill').style.width = bp + '%';
         }
-      } else {
+      } else if (lastHudBossKey !== 'none') {
+        lastHudBossKey = 'none';
         bossBar.classList.add('hidden');
         bossBar.classList.remove('is-eternal');
       }
 
-      // 裝備槽位
-      const wSlots = $('hud-weapons');
-      const wHtml = [];
-      for (let i = 0; i < D.MAX_WEAPON_SLOTS; i++) {
+      // 裝備槽位（僅在武器／被動列表、等級或進化狀態改變時重繪）
+      let wKey = '';
+      for (let i = 0; i < info.weapons.length; i++) {
         const w = info.weapons[i];
-        if (w) {
-          const def = D.WEAPON_MAP[w.id];
-          const wIcon = MCS.Sprites && MCS.Sprites.getWeaponIconHtml
-            ? MCS.Sprites.getWeaponIconHtml(w.id, w.evolved, { size: 28, fallback: w.evolved ? '🌟' : def.emoji })
-            : (w.evolved ? '🌟' : def.emoji);
-          wHtml.push(
-            '<div class="slot ' + (w.evolved ? 'evolved' : '') + '" title="' +
-              escapeHtml(w.evolved ? def.evolution.name : def.name) + '">' +
-              '<span class="slot-icon-wrap">' + wIcon + '</span>' +
-              '<b>' + (w.evolved ? 'MAX' : 'L' + w.level) + '</b></div>'
-          );
-        } else {
-          wHtml.push('<div class="slot empty"></div>');
-        }
+        if (w) wKey += w.id + ':' + w.level + ':' + (w.evolved ? 1 : 0) + '|';
       }
-      wSlots.innerHTML = wHtml.join('');
+      if (wKey !== lastHudWeaponsKey) {
+        lastHudWeaponsKey = wKey;
+        const wSlots = $('hud-weapons');
+        const wHtml = [];
+        for (let i = 0; i < D.MAX_WEAPON_SLOTS; i++) {
+          const w = info.weapons[i];
+          if (w) {
+            const def = D.WEAPON_MAP[w.id];
+            const wIcon = MCS.Sprites && MCS.Sprites.getWeaponIconHtml
+              ? MCS.Sprites.getWeaponIconHtml(w.id, w.evolved, { size: 28, fallback: w.evolved ? '🌟' : def.emoji })
+              : (w.evolved ? '🌟' : def.emoji);
+            wHtml.push(
+              '<div class="slot ' + (w.evolved ? 'evolved' : '') + '" title="' +
+                escapeHtml(w.evolved ? def.evolution.name : def.name) + '">' +
+                '<span class="slot-icon-wrap">' + wIcon + '</span>' +
+                '<b>' + (w.evolved ? 'MAX' : 'L' + w.level) + '</b></div>'
+            );
+          } else {
+            wHtml.push('<div class="slot empty"></div>');
+          }
+        }
+        wSlots.innerHTML = wHtml.join('');
+      }
 
-      const pSlots = $('hud-passives');
-      const pHtml = [];
-      for (let i = 0; i < D.MAX_PASSIVE_SLOTS; i++) {
+      let pKey = '';
+      for (let i = 0; i < info.passives.length; i++) {
         const p = info.passives[i];
-        if (p) {
-          const def = D.PASSIVE_MAP[p.id];
-          const pIcon = MCS.Sprites && MCS.Sprites.getPassiveIconHtml
-            ? MCS.Sprites.getPassiveIconHtml(p.id, { size: 24, fallback: def.emoji })
-            : def.emoji;
-          pHtml.push(
-            '<div class="slot passive" title="' + escapeHtml(def.name) + '">' +
-              '<span class="slot-icon-wrap">' + pIcon + '</span><b>L' + p.level + '</b></div>'
-          );
-        } else {
-          pHtml.push('<div class="slot empty"></div>');
-        }
+        if (p) pKey += p.id + ':' + p.level + '|';
       }
-      pSlots.innerHTML = pHtml.join('');
+      if (pKey !== lastHudPassivesKey) {
+        lastHudPassivesKey = pKey;
+        const pSlots = $('hud-passives');
+        const pHtml = [];
+        for (let i = 0; i < D.MAX_PASSIVE_SLOTS; i++) {
+          const p = info.passives[i];
+          if (p) {
+            const def = D.PASSIVE_MAP[p.id];
+            const pIcon = MCS.Sprites && MCS.Sprites.getPassiveIconHtml
+              ? MCS.Sprites.getPassiveIconHtml(p.id, { size: 24, fallback: def.emoji })
+              : def.emoji;
+            pHtml.push(
+              '<div class="slot passive" title="' + escapeHtml(def.name) + '">' +
+                '<span class="slot-icon-wrap">' + pIcon + '</span><b>L' + p.level + '</b></div>'
+            );
+          } else {
+            pHtml.push('<div class="slot empty"></div>');
+          }
+        }
+        pSlots.innerHTML = pHtml.join('');
+      }
     }
 
     function showBossBanner(text, type) {
@@ -720,6 +812,7 @@
       }
       if ($('scr-five-evo')) {
         $('scr-five-evo').classList.remove('hidden');
+        ensurePreviewLoop();
       }
     }
 
@@ -730,6 +823,7 @@
       bugdexGearSlot = null;
       renderBugdex();
       $('scr-bugdex').classList.remove('hidden');
+      ensurePreviewLoop();
     }
 
     function renderBugdexGear(insectId) {
@@ -3440,198 +3534,7 @@
         }
       });
 
-      // 五種金色招式集齊大合奏動畫
-      const fiveCanvas = $('five-evo-canvas');
-      if (fiveCanvas && $('scr-five-evo') && !$('scr-five-evo').classList.contains('hidden') && fiveEvoState) {
-        drawFiveEvoCanvas(fiveCanvas, t, fiveEvoState);
-      }
-
-      menuAnimId = root.requestAnimationFrame(drawPreviewLoops);
-    }
-
-    function drawFiveEvoCanvas(canvas, t, anim) {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      const D = MCS.Data;
-      const w = canvas.width;
-      const h = canvas.height;
-      const cx = w / 2;
-      const cy = h / 2 + 4;
-      const el = Math.max(0, t - anim.startedAt);
-
-      // 夏夜星空底景
-      const bg = ctx.createRadialGradient(cx, cy, 12, cx, cy, w * 0.65);
-      bg.addColorStop(0, '#22543d');
-      bg.addColorStop(0.55, '#113025');
-      bg.addColorStop(1, '#081711');
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, w, h);
-
-      // 閃爍星點與飄浮音符
-      for (let i = 0; i < 24; i++) {
-        const sx = ((i * 97 + 41) % (w - 20)) + 10;
-        const sy = ((i * 53 + 23) % (h - 20)) + 10;
-        const tw = 0.25 + 0.65 * (0.5 + 0.5 * Math.sin(t * 3.2 + i * 1.3));
-        ctx.fillStyle = i % 3 === 0 ? `rgba(254, 240, 138, ${tw})` : `rgba(167, 243, 208, ${tw * 0.75})`;
-        ctx.beginPath();
-        ctx.arc(sx, sy, (i % 2) + 1.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // 階段一：雙層金色合奏五芒星陣展開 (0.0s -> 0.8s)
-      const ringProg = Math.min(1, el / 0.7);
-      const easeRing = 1 - Math.pow(1 - ringProg, 3);
-      const outerR = 104 * easeRing;
-      const innerR = 64 * easeRing;
-
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(t * 0.28);
-      ctx.strokeStyle = 'rgba(255, 209, 102, 0.5)';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(0, 0, outerR, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.setLineDash([8, 6]);
-      ctx.strokeStyle = 'rgba(254, 240, 138, 0.75)';
-      ctx.beginPath();
-      ctx.arc(0, 0, outerR + 10, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // 五角星連線
-      const pts = [];
-      for (let i = 0; i < 5; i++) {
-        const ang = -Math.PI / 2 + (i * Math.PI * 2) / 5;
-        pts.push({ x: Math.cos(ang) * outerR, y: Math.sin(ang) * outerR });
-      }
-      if (easeRing > 0.15) {
-        ctx.strokeStyle = 'rgba(255, 209, 102, 0.36)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        for (let i = 0; i < 5; i++) {
-          const a = pts[i];
-          const b = pts[(i + 2) % 5];
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-        }
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      // 五行金色共鳴匯聚光束 (el >= 1.95s)
-      const beamAlpha = el >= 1.95 ? Math.min(1, (el - 1.95) / 0.55) : 0;
-      const rotBase = t * 0.28;
-      const dockedPts = [];
-      for (let i = 0; i < 5; i++) {
-        const ang = rotBase - Math.PI / 2 + (i * Math.PI * 2) / 5;
-        dockedPts.push({ x: cx + Math.cos(ang) * outerR, y: cy + Math.sin(ang) * outerR });
-      }
-      if (beamAlpha > 0) {
-        ctx.save();
-        for (let i = 0; i < 5; i++) {
-          const pt = dockedPts[i];
-          const grad = ctx.createLinearGradient(pt.x, pt.y, cx, cy);
-          grad.addColorStop(0, `rgba(254, 240, 138, ${0.85 * beamAlpha})`);
-          grad.addColorStop(1, `rgba(245, 158, 11, ${0.25 * beamAlpha})`);
-          ctx.strokeStyle = grad;
-          ctx.lineWidth = 3.5 + Math.sin(t * 9 + i) * 1.2;
-          ctx.beginPath();
-          ctx.moveTo(pt.x, pt.y);
-          ctx.lineTo(cx, cy);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-
-      // 中央鳴蟲主角金色氣場
-      const heroGlowR = innerR + 18 + Math.sin(t * 6) * 5;
-      const heroGlow = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(12, heroGlowR));
-      heroGlow.addColorStop(0, `rgba(254, 240, 138, ${0.42 + beamAlpha * 0.3})`);
-      heroGlow.addColorStop(0.65, 'rgba(255, 209, 102, 0.16)');
-      heroGlow.addColorStop(1, 'rgba(255, 209, 102, 0)');
-      ctx.fillStyle = heroGlow;
-      ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(12, heroGlowR), 0, Math.PI * 2);
-      ctx.fill();
-
-      if (MCS.Sprites && MCS.Sprites.drawCharacterPortrait) {
-        MCS.Sprites.drawCharacterPortrait(ctx, anim.insectId, cx, cy, 114, t, { shadow: false });
-      } else if (MCS.Sprites && MCS.Sprites.drawInsect) {
-        MCS.Sprites.drawInsect(ctx, anim.insectId, cx, cy, 2.25, t, { shadow: false });
-      }
-
-      // 階段二：五枚金色大合奏招式逐一飛入定位 (0.45s + i * 0.28s)
-      const count = Math.min(5, anim.ids.length);
-      for (let i = 0; i < count; i++) {
-        const wId = anim.ids[i];
-        const def = D.WEAPON_MAP[wId];
-        const enterStart = 0.42 + i * 0.26;
-        const flyP = Math.max(0, Math.min(1, (el - enterStart) / 0.42));
-        if (flyP <= 0) continue;
-        const ease = 1 - Math.pow(1 - flyP, 3);
-        const targetPt = dockedPts[i];
-        const startX = cx + Math.cos(-Math.PI / 2 + (i * Math.PI * 2) / 5) * 260;
-        const startY = cy + Math.sin(-Math.PI / 2 + (i * Math.PI * 2) / 5) * 210;
-        const px = startX + (targetPt.x - startX) * ease;
-        const py = startY + (targetPt.y - startY) * ease;
-
-        // 剛落地脈衝光圈
-        const settleAge = el - (enterStart + 0.42);
-        if (settleAge >= 0 && settleAge < 0.6) {
-          const sr = 22 + settleAge * 58;
-          ctx.strokeStyle = `rgba(254, 240, 138, ${Math.max(0, 1 - settleAge / 0.6)})`;
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(px, py, sr, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-
-        // 徽章底圓
-        ctx.save();
-        ctx.translate(px, py);
-        ctx.fillStyle = '#fef08a';
-        ctx.strokeStyle = '#b45309';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.arc(0, 0, 22, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        const img = anim.imgs[wId];
-        if (img && img.complete && img.naturalWidth > 0) {
-          ctx.drawImage(img, -17, -17, 34, 34);
-        } else {
-          ctx.font = '20px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(def ? def.emoji : '🌟', 0, 1);
-        }
-        ctx.restore();
-      }
-
-      // 階段三：大合奏完成瞬間金白閃耀波 (2.1s -> 2.8s)
-      if (el >= 2.1 && el <= 2.95) {
-        const flashT = (el - 2.1) / 0.85;
-        const waveR = 24 + flashT * 260;
-        ctx.strokeStyle = `rgba(254, 249, 195, ${Math.max(0, (1 - flashT) * 0.9)})`;
-        ctx.lineWidth = 6 * (1 - flashT * 0.6);
-        ctx.beginPath();
-        ctx.arc(cx, cy, waveR, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      // 飄浮動態音符裝飾
-      ctx.font = 'bold 16px sans-serif';
-      ctx.textAlign = 'center';
-      for (let m = 0; m < 6; m++) {
-        const ang = t * 1.4 + (m * Math.PI) / 3;
-        const mx = cx + Math.cos(ang) * (outerR + 36);
-        const my = cy + Math.sin(ang) * (outerR * 0.78 + 20) + Math.sin(t * 4 + m) * 4;
-        ctx.fillStyle = m % 2 === 0 ? '#fde047' : '#80ed99';
-        ctx.fillText(m % 2 === 0 ? '♪' : '♫', mx, my);
-      }
+      ensurePreviewLoop();
     }
 
     return {
@@ -3648,6 +3551,7 @@
       bindEvents,
       destroy: () => {
         if (menuAnimId !== null) root.cancelAnimationFrame(menuAnimId);
+        if (menuPreviewTimer !== null) clearTimeout(menuPreviewTimer);
       },
     };
   }

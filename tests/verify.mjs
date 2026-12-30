@@ -1670,7 +1670,7 @@ test('每日任務系統：依日期穩定抽題、進度累計、領取獎勵�
   ST.answerQuiz('q1', D.QUIZZES[0].answer, { nowDate: day1 });
   ST.answerQuiz('q2', D.QUIZZES[1].answer, { nowDate: day1 });
   ST.get().coins = 500;
-  ST.rollGacha(1, () => 0.99);
+  ST.rollGacha(1, () => 0.99, day1);
   ST.recordRunResult({
     coins: 80,
     kills: 350,
