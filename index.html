@@ -66,7 +66,7 @@
       ]
     }
   </script>
-  <link rel="stylesheet" href="css/style.css?v=20261230c" />
+  <link rel="stylesheet" href="css/style.css?v=20261230d" />
   <script defer src="js/data.js?v=20261230c"></script>
   <script defer src="js/storage.js?v=20261230c"></script>
   <script defer src="js/cloud-config.js?v=20261230c"></script>
@@ -601,7 +601,11 @@
   <section id="scr-login" class="modal hidden">
     <div class="modal-box narrow">
       <h2 style="margin:0 0 6px">🔑 班級座號登入</h2>
-      <p class="muted" style="margin:0 0 14px">輸入「班級＋座號」（5 位數字），例如五年一班 1 號請輸入 <b>50101</b>。<br>統一密碼為 <b>0000</b>，每個帳號皆會自動獨立存檔！</p>
+      <p class="muted" style="margin:0 0 10px">輸入「班級＋座號」（5 位數字），例如五年一班 1 號請輸入 <b>50101</b>。<br>統一密碼為 <b>0000</b>，每個帳號皆會自動獨立存檔！</p>
+      <div class="login-school-tip">
+        🏫 <b>彰安國中同學請注意（年級對應規則）：</b><br>
+        一年級對應 <b>7 年級</b>（例：70101）｜二年級對應 <b>8 年級</b>（例：80101）｜三年級對應 <b>9 年級</b>（例：90101）
+      </div>
       <form id="login-form" class="login-form" autocomplete="off">
         <label for="login-account">帳號（班級＋座號／管理員代號）</label>
         <input id="login-account" class="login-input" type="text" maxlength="16" inputmode="text" placeholder="例：50101" required />
