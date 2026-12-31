@@ -20,6 +20,13 @@
     return v < lo ? lo : v > hi ? hi : v;
   }
 
+  function wrapAngleDiff(diff) {
+    if (!Number.isFinite(diff)) return 0;
+    let d = (diff + Math.PI) % (Math.PI * 2);
+    if (d < 0) d += Math.PI * 2;
+    return d - Math.PI;
+  }
+
   function createEngine(options) {
     const opts = options || {};
     const onLevelUp = opts.onLevelUp || (() => {});
@@ -30,7 +37,7 @@
     const onBossWarn = opts.onBossWarn || (() => {});
     const onHud = opts.onHud || (() => {});
     const canvas = opts.canvas || null;
-    const ctx = canvas ? canvas.getContext('2d') : null;
+    const ctx = canvas ? (canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d')) : null;
 
     let state = null;
     let rafId = null;
@@ -719,9 +726,7 @@
             const d = Math.hypot(e.x - p.x, e.y - p.y);
             if (d <= range + e.radius) {
               const ea = Math.atan2(e.y - p.y, e.x - p.x);
-              let diff = ea - ang;
-              while (diff > Math.PI) diff -= Math.PI * 2;
-              while (diff < -Math.PI) diff += Math.PI * 2;
+              const diff = wrapAngleDiff(ea - ang);
               if (Math.abs(diff) <= st.arc * 0.55) {
                 damageEnemy(e, st.dmg, w.id, {
                   knock: st.knock,
@@ -1879,9 +1884,7 @@
         const d2 = distSq(x, y, pr.x, pr.y);
         if (d2 > maxR2 || (minR2 > 0 && d2 < minR2)) continue;
         if (hasCone) {
-          let diff = Math.atan2(pr.y - y, pr.x - x) - o.ang;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
+          const diff = wrapAngleDiff(Math.atan2(pr.y - y, pr.x - x) - o.ang);
           if (Math.abs(diff) > o.arc * 0.6) continue;
         }
         if (o.hitSet) o.hitSet.add(pr);
@@ -2039,17 +2042,33 @@
       const px = state.player.x + ox;
       const py = state.player.y + oy;
 
-      // 持續地形領域（麻辣火海／紅豆冰霧，繪於腳下層）
-      for (const z of state.zones) {
+      // 持續地形領域（麻辣火海／紅豆冰霧，繪於腳下層；上限同屏 8 塊並限制貼圖伸縮尺寸，防止滿地覆繪卡頓）
+      const zoneStart = Math.max(0, state.zones.length - 8);
+      for (let zi = zoneStart; zi < state.zones.length; zi++) {
+        const z = state.zones[zi];
+        const sx = z.x + ox;
+        const sy = z.y + oy;
+        const pad = z.r + 24;
+        if (sx < -pad || sx > viewW + pad || sy < -pad || sy > viewH + pad) continue;
         const alpha = clamp(z.life / z.maxLife, 0.2, 0.85);
         const pulse = 1 + Math.sin(t * 5.5 + z.x * 0.02) * 0.04;
+        const vfxSize = Math.min(200, z.r * 1.9 * pulse);
+        if (z.r * 1.9 > 200) {
+          ctx.globalAlpha = alpha * 0.35;
+          ctx.strokeStyle = z.color;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(sx, sy, z.r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
         const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
           ctx,
           z.kind === 'fire' ? 'fire_zone' : 'frost_zone',
-          z.x + ox,
-          z.y + oy,
-          z.r * 2.15 * pulse,
-          z.r * 2.15 * pulse,
+          sx,
+          sy,
+          vfxSize,
+          vfxSize,
           { rot: t * (z.kind === 'fire' ? 1.2 : -0.95), alpha: alpha * 0.65, evolved: z.evolved }
         );
         if (!drawn) {
@@ -2057,63 +2076,71 @@
           ctx.globalAlpha = alpha * 0.45;
           ctx.fillStyle = z.kind === 'fire' ? '#ff6b35' : '#72efdd';
           ctx.beginPath();
-          ctx.arc(z.x + ox, z.y + oy, z.r, 0, Math.PI * 2);
+          ctx.arc(sx, sy, z.r, 0, Math.PI * 2);
           ctx.fill();
           ctx.globalAlpha = alpha * 0.78;
           ctx.strokeStyle = z.color;
           ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.arc(z.x + ox, z.y + oy, z.r * (0.92 + Math.sin(t * 7) * 0.05), 0, Math.PI * 2);
+          ctx.arc(sx, sy, z.r * (0.92 + Math.sin(t * 7) * 0.05), 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
       }
 
-      // 聲波環／地裂大鼓衝擊波（位於腳下，不遮住玩家）
-      for (const rg of state.rings) {
+      // 聲波環／地裂大鼓衝擊波（位於腳下，不遮住玩家；半徑大於 135 時改以雙層高亮度衝擊波環繪製，避免 600px 貼圖重採樣造成 Paint 延遲）
+      const ringStart = Math.max(0, state.rings.length - 6);
+      for (let ri = ringStart; ri < state.rings.length; ri++) {
+        const rg = state.rings[ri];
         if (rg.delay > 0) continue;
+        const rx = rg.x + ox;
+        const ry = rg.y + oy;
+        const pad = rg.r + 24;
+        if (rx < -pad || rx > viewW + pad || ry < -pad || ry > viewH + pad) continue;
         const alpha = clamp(1 - rg.r / rg.maxR, 0.12, 0.9);
         const vfxKey = rg.weaponId === 'earth_drum' ? 'earth_quake' : 'sonic_wave';
-        const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
+        const useSprite = rg.r <= 135 && SP.drawVfxSprite;
+        const drawn = useSprite && SP.drawVfxSprite(
           ctx,
           vfxKey,
-          rg.x + ox,
-          rg.y + oy,
-          rg.r * 2.15,
-          rg.r * 2.15,
+          rx,
+          ry,
+          rg.r * 2.05,
+          rg.r * 2.05,
           { rot: rg.weaponId === 'earth_drum' ? rg.r * 0.004 : -rg.r * 0.01, alpha: alpha * 0.68, evolved: rg.evolved }
         );
         if (!drawn) {
-          ctx.save();
-          ctx.globalAlpha = alpha * 0.8;
-          ctx.strokeStyle = rg.color;
-          ctx.lineWidth = rg.thick;
+          ctx.globalAlpha = alpha * 0.72;
+          ctx.strokeStyle = rg.evolved ? '#fde047' : rg.color;
+          ctx.lineWidth = Math.max(3, rg.thick * 0.75);
           ctx.beginPath();
-          ctx.arc(rg.x + ox, rg.y + oy, rg.r, 0, Math.PI * 2);
+          ctx.arc(rx, ry, rg.r, 0, Math.PI * 2);
           ctx.stroke();
-          ctx.restore();
-        } else if (rg.evolved) {
-          ctx.save();
-          ctx.globalAlpha = alpha * 0.5;
-          ctx.strokeStyle = '#fde047';
-          ctx.lineWidth = 3.5;
-          ctx.beginPath();
-          ctx.arc(rg.x + ox, rg.y + oy, rg.r * 0.96, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
+          if (rg.evolved || rg.thick >= 10) {
+            ctx.globalAlpha = alpha * 0.38;
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(rx, ry, Math.max(4, rg.r - 6), 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
         }
       }
 
-      // 旋風連環腿氣勁（繪於玩家腳底，保留清楚主角輪廓）
-      for (const k of state.kicks) {
+      // 旋風連環腿氣勁（繪於玩家腳底，上限同時繪製 3 層並限制貼圖尺寸）
+      const kickStart = Math.max(0, state.kicks.length - 3);
+      for (let ki = kickStart; ki < state.kicks.length; ki++) {
+        const k = state.kicks[ki];
         const alpha = clamp(k.life / k.maxLife, 0.15, 0.88);
+        const kSize = Math.min(210, k.r * 2.0);
         const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
           ctx,
           'whirlwind_arc',
           px,
           py,
-          k.r * 2.2,
-          k.r * 2.2,
+          kSize,
+          kSize,
           { rot: k.rot, alpha: alpha * 0.62, evolved: k.evolved }
         );
         if (!drawn) {
@@ -2133,21 +2160,28 @@
         }
       }
 
-      // 竹蟬旋風
-      for (const tn of state.tornadoes) {
+      // 竹蟬旋風（同屏上限 6 道並進行螢幕裁切）
+      const tornStart = Math.max(0, state.tornadoes.length - 6);
+      for (let ti = tornStart; ti < state.tornadoes.length; ti++) {
+        const tn = state.tornadoes[ti];
+        const tx = tn.x + ox;
+        const ty = tn.y + oy;
+        const pad = tn.r + 24;
+        if (tx < -pad || tx > viewW + pad || ty < -pad || ty > viewH + pad) continue;
         const alpha = clamp(tn.life / 1.2, 0.3, 0.9);
+        const tnSize = Math.min(190, tn.r * 2.0);
         const drawn = SP.drawVfxSprite && SP.drawVfxSprite(
           ctx,
           'cyclone_tornado',
-          tn.x + ox,
-          tn.y + oy,
-          tn.r * 2.2,
-          tn.r * 2.2,
+          tx,
+          ty,
+          tnSize,
+          tnSize,
           { rot: t * 9.5, alpha: alpha * 0.74, evolved: tn.evolved }
         );
         if (!drawn) {
           ctx.save();
-          ctx.translate(tn.x + ox, tn.y + oy);
+          ctx.translate(tx, ty);
           ctx.rotate(t * 11);
           ctx.strokeStyle = tn.color;
           ctx.lineWidth = 4;
@@ -2302,10 +2336,11 @@
         }
       }
 
-      // 我方投射物（位於主角圖層之下）
+      // 我方投射物（位於主角圖層之下，並排除螢幕外物件）
       for (const pr of state.projectiles) {
         const sx = pr.x + ox;
         const sy = pr.y + oy;
+        if (sx < -64 || sx > viewW + 64 || sy < -64 || sy > viewH + 64) continue;
         if (pr.kind === 'note') {
           const ang = pr.ang !== undefined ? pr.ang : Math.atan2(pr.vy || 0, pr.vx || 1);
           const sz = pr.r * 3.8;
@@ -2603,20 +2638,26 @@
       const dt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
       lastTs = ts;
 
-      if (state && state.paused) {
-        if (!pauseRendered) {
+      try {
+        if (state && state.paused) {
+          if (!pauseRendered) {
+            render();
+            pauseRendered = true;
+          }
+        } else if (!state) {
+          if (ts - lastIdleRenderTs >= 140) {
+            lastIdleRenderTs = ts;
+            render();
+          }
+        } else {
+          pauseRendered = false;
+          step(dt);
           render();
-          pauseRendered = true;
         }
-      } else if (!state) {
-        if (ts - lastIdleRenderTs >= 140) {
-          lastIdleRenderTs = ts;
-          render();
+      } catch (err) {
+        if (typeof console !== 'undefined' && console.error) {
+          console.error('[MCS.Engine] loop error:', err);
         }
-      } else {
-        pauseRendered = false;
-        step(dt);
-        render();
       }
 
       if (typeof root.requestAnimationFrame === 'function') {

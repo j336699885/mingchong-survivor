@@ -137,13 +137,22 @@
     glow_mushroom: 'assets/bg/glow_mushroom.png',
     stone_lantern: 'assets/bg/stone_lantern.png',
   };
-  let cachedBgPattern = null;
-  let cachedBgPatternImg = null;
+  let cachedGroundCanvas = null;
+  let cachedGroundImg = null;
   const ICON_IMG_CACHE = Object.create(null);
   const BAKED_CANVAS_CACHE = Object.create(null);
   const BAKED_ENEMY_CACHE = Object.create(null);
   const BAKED_PROP_CACHE = Object.create(null);
   const GLOW_SPRITE_CACHE = Object.create(null);
+  const SMALL_VFX_KEYS = new Set([
+    'note_projectile',
+    'leaf_blade',
+    'fist_blast',
+    'kunai_streak',
+    'firefly_orb',
+    'firefly_orb_evo',
+    'lightning_burst',
+  ]);
 
   function getCachedImage(src) {
     if (!src || typeof Image === 'undefined') return null;
@@ -1906,23 +1915,60 @@
     return (h >>> 0) / 4294967296;
   }
 
-  function drawBackground(ctx, camX, camY, w, h, t) {
-    // 第一層：無縫手繪夏夜苔蘚森林地面貼圖（未載入或測試模式時以深森綠底備援）
+  function getBakedVfxSprite(key, maxDim, evolved) {
+    const src = VFX_SRCS[key];
+    if (!src) return null;
+    const baseTex = getBakedSprite(src, maxDim, 1);
+    if (!baseTex) return null;
+    if (!evolved || typeof document === 'undefined' || !document.createElement || !baseTex.width) {
+      return baseTex;
+    }
+    const cacheKey = 'vfx|' + key + '|' + maxDim + '|evo';
+    if (BAKED_CANVAS_CACHE[cacheKey]) return BAKED_CANVAS_CACHE[cacheKey];
+    const w = baseTex.width;
+    const h = baseTex.height;
+    const cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    const c = cv.getContext('2d');
+    if (!c) return baseTex;
+    const evoGlow = getGlowSprite('evo');
+    if (evoGlow) c.drawImage(evoGlow, 0, 0, w, h);
+    c.drawImage(baseTex, 0, 0, w, h);
+    BAKED_CANVAS_CACHE[cacheKey] = cv;
+    return cv;
+  }
+
+  function getBakedGroundTile() {
     const groundImg = getCachedImage(BG_SRCS.forest_ground);
-    if (groundImg && groundImg.complete && groundImg.naturalWidth > 0 && typeof ctx.createPattern === 'function') {
-      if (cachedBgPatternImg !== groundImg) {
-        cachedBgPattern = ctx.createPattern(groundImg, 'repeat');
-        cachedBgPatternImg = groundImg;
-      }
-      if (cachedBgPattern) {
-        ctx.save();
-        ctx.translate(-(camX - w / 2), -(camY - h / 2));
-        ctx.fillStyle = cachedBgPattern;
-        ctx.fillRect(camX - w / 2, camY - h / 2, w, h);
-        ctx.restore();
-      } else {
-        ctx.fillStyle = '#183f33';
-        ctx.fillRect(0, 0, w, h);
+    if (!groundImg || !groundImg.complete || groundImg.naturalWidth <= 0) return null;
+    if (cachedGroundCanvas && cachedGroundImg === groundImg) return cachedGroundCanvas;
+    if (typeof document === 'undefined' || !document.createElement) return groundImg;
+    const cv = document.createElement('canvas');
+    cv.width = groundImg.naturalWidth;
+    cv.height = groundImg.naturalHeight;
+    const c = cv.getContext('2d', { alpha: false });
+    if (!c) return groundImg;
+    c.drawImage(groundImg, 0, 0);
+    cachedGroundCanvas = cv;
+    cachedGroundImg = groundImg;
+    return cv;
+  }
+
+  function drawBackground(ctx, camX, camY, w, h, t) {
+    // 第一層：將森林地磚預烘烤至不透明離屏畫布並以整數座標拼貼，避免 createPattern 與全螢幕 vignette 反覆混合造成 Paint 卡頓
+    const groundTile = getBakedGroundTile();
+    if (groundTile) {
+      const tw = groundTile.width || groundTile.naturalWidth || 512;
+      const th = groundTile.height || groundTile.naturalHeight || 512;
+      let startTileX = -((Math.floor(camX - w / 2) % tw + tw) % tw);
+      let startTileY = -((Math.floor(camY - h / 2) % th + th) % th);
+      if (startTileX > 0) startTileX -= tw;
+      if (startTileY > 0) startTileY -= th;
+      for (let x = startTileX; x < w; x += tw) {
+        for (let y = startTileY; y < h; y += th) {
+          ctx.drawImage(groundTile, x, y);
+        }
       }
     } else {
       ctx.fillStyle = '#183f33';
@@ -1950,21 +1996,21 @@
 
         const rFlower = seededRand(seed + 25);
         if (rFlower > 0.56) {
-          const fx = wx + seededRand(seed + 26) * (tile - 44) + 22;
-          const fy = wy + seededRand(seed + 27) * (tile - 44) + 22;
+          const fx = (wx + seededRand(seed + 26) * (tile - 44) + 22) | 0;
+          const fy = (wy + seededRand(seed + 27) * (tile - 44) + 22) | 0;
           ctx.fillStyle = rFlower > 0.8 ? 'rgba(255, 204, 213, 0.7)' : 'rgba(255, 248, 220, 0.68)';
-          ctx.fillRect(fx - 2.5, fy - 2.5, 5, 5);
+          ctx.fillRect(fx - 2, fy - 2, 5, 5);
           ctx.fillStyle = '#f5b942';
           ctx.fillRect(fx - 1, fy - 1, 2, 2);
         }
 
         const decoRoll = seededRand(seed + 77);
-        const dx = wx + 40 + seededRand(seed + 78) * (tile - 80);
-        const dy = wy + 40 + seededRand(seed + 79) * (tile - 80);
+        const dx = (wx + 40 + seededRand(seed + 78) * (tile - 80)) | 0;
+        const dy = (wy + 40 + seededRand(seed + 79) * (tile - 80)) | 0;
 
         if (decoRoll > 0.89) {
           if (goldGlow) {
-            const gR = 64 + Math.sin(t * 2.4 + gx + gy) * 5;
+            const gR = (64 + Math.sin(t * 2.4 + gx + gy) * 5) | 0;
             ctx.drawImage(goldGlow, dx - gR, dy - 6 - gR, gR * 2, gR * 2);
           }
           if (stoneLampTex) ctx.drawImage(stoneLampTex, dx - 30, dy - 36, 60, 60);
@@ -1977,22 +2023,17 @@
       }
     }
 
-    // 第三層：飄動夏夜螢火蟲（快速方點繪製）＋預烘烤暗角圖
+    // 第三層：飄動夏夜螢火蟲（快速方點繪製；暗角由 #hud CSS 靜態層負責，避免 Canvas 每幀全螢幕覆繪）
     ctx.fillStyle = 'rgba(255, 238, 130, 0.62)';
     for (let i = 0; i < 12; i++) {
-      const fx = ((seededRand(i * 17 + 1) * w + Math.sin(t * 0.5 + i) * 45) % w + w) % w;
-      const fy = ((seededRand(i * 17 + 2) * h + Math.cos(t * 0.4 + i * 2) * 35) % h + h) % h;
+      const fx = (((seededRand(i * 17 + 1) * w + Math.sin(t * 0.5 + i) * 45) % w + w) % w) | 0;
+      const fy = (((seededRand(i * 17 + 2) * h + Math.cos(t * 0.4 + i * 2) * 35) % h + h) % h) | 0;
       const alpha = 0.25 + 0.5 * (0.5 + 0.5 * Math.sin(t * 2.4 + i * 1.9));
       ctx.globalAlpha = alpha;
       const sz = i % 2 === 0 ? 4 : 3;
       ctx.fillRect(fx, fy, sz, sz);
     }
     ctx.globalAlpha = 1;
-
-    const vigCanvas = getGlowSprite('vignette');
-    if (vigCanvas) {
-      ctx.drawImage(vigCanvas, 0, 0, w, h);
-    }
   }
 
   // 繪製寶石 / 道具 / 紅木補給燈籠 / 樂譜寶箱（優先使用精細繪圖 PNG，並保留向量繪圖作為備援）
@@ -2479,22 +2520,26 @@
     return false;
   }
 
-  // 戰鬥招式特效圖層繪製（使用預烘烤 Nano Banana 去背 VFX 與離屏光暈，未載入時回傳 false 由向量備援）
+  // 戰鬥招式特效圖層繪製（將金色進化光暈直接預烘烤至同一張小畫布，避免重複疊繪兩張半透明大圖造成 Paint 卡頓）
   function drawVfxSprite(ctx, key, x, y, w, h, opts) {
-    const src = VFX_SRCS[key];
-    const tex = src ? getBakedSprite(src, 144, 1) : null;
-    if (!tex) return false;
     const o = opts || {};
-    ctx.save();
-    ctx.translate(x, y);
-    if (o.rot) ctx.rotate(o.rot);
-    if (o.alpha !== undefined) ctx.globalAlpha = o.alpha;
-    if (o.evolved) {
-      const evoGlow = getGlowSprite('evo');
-      const rGlow = Math.max(w, h) * 0.48;
-      if (evoGlow) ctx.drawImage(evoGlow, -rGlow, -rGlow, rGlow * 2, rGlow * 2);
+    const maxDim = SMALL_VFX_KEYS.has(key) ? 80 : 112;
+    const tex = getBakedVfxSprite(key, maxDim, Boolean(o.evolved));
+    if (!tex) return false;
+    const dw = w | 0;
+    const dh = h | 0;
+    if (dw <= 0 || dh <= 0) return true;
+    const rot = o.rot || 0;
+    const hasAlpha = o.alpha !== undefined && o.alpha < 0.99;
+    if (!rot && !hasAlpha) {
+      ctx.drawImage(tex, (x - dw / 2) | 0, (y - dh / 2) | 0, dw, dh);
+      return true;
     }
-    ctx.drawImage(tex, -w / 2, -h / 2, w, h);
+    ctx.save();
+    ctx.translate(x | 0, y | 0);
+    if (rot) ctx.rotate(rot);
+    if (hasAlpha) ctx.globalAlpha = o.alpha;
+    ctx.drawImage(tex, (-dw / 2) | 0, (-dh / 2) | 0, dw, dh);
     ctx.restore();
     return true;
   }
