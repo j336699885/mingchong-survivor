@@ -4,11 +4,13 @@
 
   const MCS = (root.MCS = root.MCS || {});
 
-  const MAX_ENEMIES = 120;
+  const MAX_ENEMIES = 180;
   const MAX_GEMS = 180;
   const MAX_COINS = 80;
   const MAX_PARTICLES = 90;
   const MAX_FLOATING_TEXT = 18;
+  const MAX_NORMAL_CHESTS = 6;
+  const NORMAL_CHEST_DROP_CHANCE = 0.008;
 
   function distSq(ax, ay, bx, by) {
     const dx = ax - bx;
@@ -466,7 +468,7 @@
         }
       }
 
-      // 菁英／Boss 必掉樂譜寶箱
+      // 菁英／Boss 必掉樂譜寶箱；普通敵人也有機率掉落幸運寶箱
       if (enemy.isElite || enemy.isBoss) {
         state.props.push({
           kind: 'chest',
@@ -474,6 +476,23 @@
           y: enemy.y,
           phase: Math.random() * 6,
         });
+      } else {
+        const chestChance = NORMAL_CHEST_DROP_CHANCE * Math.min(2, state.stats.luck || 1);
+        if (Math.random() < chestChance) {
+          let chestCount = 0;
+          for (let i = 0; i < state.props.length; i++) {
+            if (state.props[i].kind === 'chest') chestCount += 1;
+          }
+          if (chestCount < MAX_NORMAL_CHESTS) {
+            state.props.push({
+              kind: 'chest',
+              x: enemy.x,
+              y: enemy.y,
+              phase: Math.random() * 6,
+            });
+            addFloatingText(enemy.x, enemy.y - 18, '📦 寶箱掉落！', '#ffd166', 1.15);
+          }
+        }
       }
 
       if (enemy.isBoss) {
@@ -526,9 +545,10 @@
         ey = posOverride.y;
       } else {
         const ang = Math.random() * Math.PI * 2;
-        const dist = Math.max(viewW, viewH) * 0.56 + 60 + Math.random() * 60;
-        ex = state.player.x + Math.cos(ang) * dist;
-        ey = state.player.y + Math.sin(ang) * dist;
+        const rx = viewW * 0.53 + 42 + Math.random() * 55;
+        const ry = viewH * 0.53 + 42 + Math.random() * 55;
+        ex = state.player.x + Math.cos(ang) * rx;
+        ey = state.player.y + Math.sin(ang) * ry;
       }
 
       // 動態時間倍率（無盡模式 5 分鐘後持續平滑成長）
@@ -1661,6 +1681,13 @@
         const dx = p.x - e.x;
         const dy = p.y - e.y;
         const d = Math.sqrt(dx * dx + dy * dy) || 1;
+        // 若普通敵人被拉開太遠在螢幕外，自動重新環繞投放於視野邊緣，保持滿畫面緊張感與效能
+        if (!e.isBoss && !e.isElite && d > Math.max(viewW, viewH) * 1.15) {
+          const ang = Math.random() * Math.PI * 2;
+          e.x = p.x + Math.cos(ang) * (viewW * 0.53 + 42);
+          e.y = p.y + Math.sin(ang) * (viewH * 0.53 + 42);
+          continue;
+        }
         e.x += (dx / d) * sp * dt;
         e.y += (dy / d) * sp * dt;
         if (Math.abs(dx) > 2) e.facing = dx > 0 ? 1 : -1;

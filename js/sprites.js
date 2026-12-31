@@ -190,13 +190,14 @@
     return cv;
   }
 
-  // 預烘烤含地面陰影／受擊閃白的敵人畫布，減少每隻敵人每幀 save/restore 與 ellipse 呼叫
-  function getBakedEnemySprite(type, box, hitFlash) {
+  // 預烘烤含地面陰影／左右翻轉／受擊閃白的敵人畫布，讓大量敵人皆可零 save/restore 單次 drawImage 繪製
+  function getBakedEnemySprite(type, box, hitFlash, flip) {
     const src = ENEMY_SRCS[type];
     if (!src || typeof document === 'undefined' || !document.createElement) return null;
     const baseTex = getBakedSprite(src, Math.round(box * 1.5), 1);
     if (!baseTex || !baseTex.width) return null;
-    const key = type + '|' + box + '|' + (hitFlash ? '1' : '0');
+    const dir = flip < 0 ? 'L' : 'R';
+    const key = type + '|' + box + '|' + (hitFlash ? '1' : '0') + '|' + dir;
     if (BAKED_ENEMY_CACHE[key]) return BAKED_ENEMY_CACHE[key];
 
     const iw = baseTex.width;
@@ -220,7 +221,15 @@
     c.ellipse(cx, cy + 14, 14, 5, 0, 0, Math.PI * 2);
     c.fill();
 
-    c.drawImage(baseTex, cx - dw / 2, cy - dh / 2 - 2, dw, dh);
+    if (flip < 0) {
+      c.save();
+      c.translate(cx, cy);
+      c.scale(-1, 1);
+      c.drawImage(baseTex, -dw / 2, -dh / 2 - 2, dw, dh);
+      c.restore();
+    } else {
+      c.drawImage(baseTex, cx - dw / 2, cy - dh / 2 - 2, dw, dh);
+    }
     if (hitFlash) {
       c.globalCompositeOperation = 'source-atop';
       c.fillStyle = 'rgba(255, 255, 255, 0.72)';
@@ -1346,17 +1355,16 @@
     const bob = Math.sin(t * 9 + (o.phase || 0)) * 2;
 
     const box = ENEMY_BASE_SIZES[type] || 48;
-    const baked = ENEMY_SRCS[type] ? getBakedEnemySprite(type, box, hitFlash) : null;
+    const baked = ENEMY_SRCS[type] ? getBakedEnemySprite(type, box, hitFlash, flip) : null;
     if (baked) {
-      const dw = baked.width * scale;
-      const dh = baked.height * scale;
-      if (flip === 1 && !isElite && !slowed && type !== 'eternal_boss') {
-        ctx.drawImage(baked, x - dw / 2, y + bob - dh / 2, dw, dh);
+      const dw = (baked.width * scale) | 0;
+      const dh = (baked.height * scale) | 0;
+      if (!isElite && !slowed && type !== 'eternal_boss') {
+        ctx.drawImage(baked, (x - dw / 2) | 0, (y + bob - dh / 2) | 0, dw, dh);
         return;
       }
       ctx.save();
-      ctx.translate(x, y + bob);
-      if (flip === -1) ctx.scale(-1, 1);
+      ctx.translate(x | 0, (y + bob) | 0);
       if (isElite) {
         ctx.strokeStyle = '#ffd166';
         ctx.lineWidth = 3 * scale;
@@ -1392,7 +1400,7 @@
         ctx.fill();
         ctx.stroke();
       }
-      ctx.drawImage(baked, -dw / 2, -dh / 2, dw, dh);
+      ctx.drawImage(baked, (-dw / 2) | 0, (-dh / 2) | 0, dw, dh);
       ctx.restore();
       return;
     }
@@ -2079,9 +2087,9 @@
 
     const bakedProp = iconKey ? getBakedPropSprite(iconKey, iconSize, auraColor) : null;
     if (bakedProp) {
-      const dw = bakedProp.width * pulseScale;
-      const dh = bakedProp.height * pulseScale;
-      ctx.drawImage(bakedProp, x - dw / 2, y + bob - dh / 2, dw, dh);
+      const dw = (bakedProp.width * pulseScale) | 0;
+      const dh = (bakedProp.height * pulseScale) | 0;
+      ctx.drawImage(bakedProp, (x - dw / 2) | 0, (y + bob - dh / 2) | 0, dw, dh);
       return;
     }
 

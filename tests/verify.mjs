@@ -1943,6 +1943,41 @@ await testAsync('排行榜紀錄通關角色與裝備快照（本機＋雲端提
   assert.equal(row50102.gear, null);
 });
 
+test('普通敵人生成數量提升且普通敵人有機率掉落寶箱（並受地面上限保護）', () => {
+  const sb = loadIntoSandbox(['js/data.js', 'js/storage.js', 'js/audio.js', 'js/sprites.js', 'js/engine.js']);
+  const D = sb.MCS.Data;
+  assert.ok(D.WAVES[0].batch >= 4 && D.WAVES[0].interval <= 0.6, '第 1 樂章應提升普通敵人生成密度');
+
+  const eng = sb.MCS.Engine.createEngine({
+    onLevelUp: () => {
+      const c = eng.generateLevelUpChoices();
+      eng.applyChoice(c[0]);
+    },
+    onChest: () => eng.resume(),
+  });
+  const st = eng.startRun('cicada', 'normal');
+  // 跑 5 秒不殺敵，驗證生成量明顯高於舊版
+  st.weapons.length = 0;
+  for (let i = 0; i < 150; i++) eng.step(1 / 30);
+  assert.ok(st.enemies.length >= 24, `前 5 秒至少應累積 24 隻普通敵人（實測 ${st.enemies.length}）`);
+
+  // 模擬擊殺普通敵人觸發幸運寶箱掉落，並驗證場上未拾取寶箱上限為 6 個
+  sb.Math.random = () => 0.0001;
+  st.props.length = 0;
+  for (let i = 0; i < 12; i++) {
+    const e = eng.spawnEnemy('ant', false, { x: 400 + i * 20, y: 400 });
+    e.hp = 1;
+    // 用音符擊殺普通敵人（距離玩家夠遠以免被立刻拾取）
+    st.projectiles.push({
+      kind: 'note', weaponId: 'note_shot', x: e.x, y: e.y, vx: 0, vy: 0,
+      ang: 0, r: 16, dmg: 999, pierce: 0, life: 1, color: '#fff', hitIds: new Set(),
+    });
+  }
+  eng.step(1 / 60);
+  const droppedChests = st.props.filter((pr) => pr.kind === 'chest').length;
+  assert.equal(droppedChests, 6, '普通敵人應能掉落寶箱且場上普通掉落寶箱上限應控管為 6 個');
+});
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n結果：${results.length - failed.length}/${results.length} 通過`);
 if (failed.length > 0) process.exit(1);

@@ -1492,17 +1492,17 @@
 
   // 10 分鐘挑戰波次時間軸（每分鐘 1 隻 Boss，10:00 降臨無法擊敗最終 BOSS）
   const WAVES = [
-    { start: 0, end: 60, interval: 1.0, batch: 2, pool: ['ant', 'caterpillar'], hpMult: 1.0, label: '第 1 樂章・草叢醒來' },
-    { start: 60, end: 120, interval: 0.85, batch: 3, pool: ['ant', 'caterpillar', 'mosquito'], hpMult: 1.2, label: '第 2 樂章・鐵甲獨角仙' },
-    { start: 120, end: 180, interval: 0.74, batch: 3, pool: ['caterpillar', 'mosquito', 'frog'], hpMult: 1.4, label: '第 3 樂章・雙刀螳螂' },
-    { start: 180, end: 240, interval: 0.66, batch: 4, pool: ['frog', 'spider', 'mosquito'], hpMult: 1.65, label: '第 4 樂章・虎頭蜂巡邏' },
-    { start: 240, end: 300, interval: 0.58, batch: 4, pool: ['spider', 'mantis', 'frog'], hpMult: 1.95, label: '第 5 樂章・織網女王' },
-    { start: 300, end: 360, interval: 0.52, batch: 5, pool: ['mantis', 'beetle', 'spider', 'frog'], hpMult: 2.35, label: '第 6 樂章・巨蟾王降臨' },
-    { start: 360, end: 420, interval: 0.48, batch: 5, pool: ['mantis', 'beetle', 'mosquito', 'spider'], hpMult: 2.75, label: '第 7 樂章・烈焰紅蟻' },
-    { start: 420, end: 480, interval: 0.45, batch: 5, pool: ['beetle', 'mantis', 'spider', 'frog'], hpMult: 3.15, label: '第 8 樂章・毒霧蜈蚣' },
-    { start: 480, end: 540, interval: 0.42, batch: 6, pool: ['beetle', 'mantis', 'mosquito', 'frog'], hpMult: 3.55, label: '第 9 樂章・暗影蝙蝠' },
-    { start: 540, end: 600, interval: 0.4, batch: 6, pool: ['beetle', 'mantis', 'spider', 'mosquito'], hpMult: 4.0, label: '終章前奏・鋼鐵鍬皇' },
-    { start: 600, end: 99999, interval: 0.38, batch: 6, pool: ['beetle', 'mantis', 'spider', 'frog', 'mosquito'], hpMult: 4.6, label: '終局・無法擊敗的寂靜夜神' },
+    { start: 0, end: 60, interval: 0.58, batch: 4, pool: ['ant', 'caterpillar'], hpMult: 1.0, label: '第 1 樂章・草叢醒來' },
+    { start: 60, end: 120, interval: 0.5, batch: 5, pool: ['ant', 'caterpillar', 'mosquito'], hpMult: 1.2, label: '第 2 樂章・鐵甲獨角仙' },
+    { start: 120, end: 180, interval: 0.45, batch: 6, pool: ['caterpillar', 'mosquito', 'frog'], hpMult: 1.4, label: '第 3 樂章・雙刀螳螂' },
+    { start: 180, end: 240, interval: 0.42, batch: 7, pool: ['frog', 'spider', 'mosquito'], hpMult: 1.65, label: '第 4 樂章・虎頭蜂巡邏' },
+    { start: 240, end: 300, interval: 0.38, batch: 8, pool: ['spider', 'mantis', 'frog'], hpMult: 1.95, label: '第 5 樂章・織網女王' },
+    { start: 300, end: 360, interval: 0.36, batch: 8, pool: ['mantis', 'beetle', 'spider', 'frog'], hpMult: 2.35, label: '第 6 樂章・巨蟾王降臨' },
+    { start: 360, end: 420, interval: 0.34, batch: 9, pool: ['mantis', 'beetle', 'mosquito', 'spider'], hpMult: 2.75, label: '第 7 樂章・烈焰紅蟻' },
+    { start: 420, end: 480, interval: 0.32, batch: 9, pool: ['beetle', 'mantis', 'spider', 'frog'], hpMult: 3.15, label: '第 8 樂章・毒霧蜈蚣' },
+    { start: 480, end: 540, interval: 0.3, batch: 10, pool: ['beetle', 'mantis', 'mosquito', 'frog'], hpMult: 3.55, label: '第 9 樂章・暗影蝙蝠' },
+    { start: 540, end: 600, interval: 0.28, batch: 10, pool: ['beetle', 'mantis', 'spider', 'mosquito'], hpMult: 4.0, label: '終章前奏・鋼鐵鍬皇' },
+    { start: 600, end: 99999, interval: 0.26, batch: 11, pool: ['beetle', 'mantis', 'spider', 'frog', 'mosquito'], hpMult: 4.6, label: '終局・無法擊敗的寂靜夜神' },
   ];
 
   // 每分鐘登場一隻 Boss，10:00（600 秒）降臨無法擊敗最終 BOSS
