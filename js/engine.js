@@ -135,6 +135,16 @@
         luck,
         levelHealPct: base.levelHealPct || 0,
       };
+
+      if (Array.isArray(s.enemies)) {
+        for (let i = 0; i < s.enemies.length; i++) {
+          const e = s.enemies[i];
+          if (e && e.unbeatable && !e.dead) {
+            const ramp = Math.min(1, (e.enrageTime || 0) / 120);
+            e.speed = s.stats.speed * (0.72 + ramp * 0.36);
+          }
+        }
+      }
     }
 
     function clearInput() {
@@ -588,6 +598,7 @@
         maxHp: Math.round(def.hp * hpScale),
         speed: def.speed * (isElite ? 1.1 : 1) * (def.unbeatable ? 1 : (state.mode.speedMult || 1)),
         dmg: Math.round(def.dmg * dmgScale),
+        baseDmg: Math.round(def.dmg * dmgScale),
         radius: def.radius * (isElite ? 1.25 : 1),
         xp: def.xp * (isElite ? 4 : 1),
         coin: def.coin * (isElite ? 4 : 1),
@@ -610,6 +621,8 @@
         e.hp = def.hp;
         e.maxHp = def.hp;
         e.speed = Math.round(state.stats.speed * 0.72);
+        e.armorPierce = 0;
+        e.invulnOnHit = 0.72;
         state.finalBossSpawned = true;
       }
       state.enemies.push(e);
@@ -1253,12 +1266,14 @@
       return { rewards, coins: bonusCoins };
     }
 
-    function hurtPlayer(rawDmg) {
+    function hurtPlayer(rawDmg, opts) {
       const p = state.player;
       if (p.invuln > 0 || state.ended) return;
-      const dmg = Math.max(1, Math.round(rawDmg - state.stats.armor));
+      const o = opts || {};
+      const effectiveArmor = o.armorPierce > 0 ? state.stats.armor * (1 - Math.min(1, o.armorPierce)) : state.stats.armor;
+      const dmg = Math.max(1, Math.round(rawDmg - effectiveArmor));
       p.hp -= dmg;
-      p.invuln = 0.72;
+      p.invuln = o.invuln > 0 ? o.invuln : 0.72;
       p.hitFlash = 0.16;
       state.screenShake = 0.25;
       addFloatingText(p.x, p.y - 28, '-' + dmg, '#ff6b6b', 1.2);
@@ -1690,13 +1705,20 @@
           e.slowTimer = Math.max(0, e.slowTimer - dt);
         }
 
-        // 10:00 無法擊敗最終 BOSS：速度越來越快，最終比玩家快一點點（1.08 倍玩家速度），且不受減速影響
+        // 10:00 無法擊敗最終 BOSS：速度越來越快，最終比玩家快一點點（1.08 倍玩家速度），不受減速影響；登場 60 秒後（11:00+）狂暴增傷、逐步破甲並縮短無敵間隔
         let sp;
         if (e.unbeatable) {
           e.enrageTime = (e.enrageTime || 0) + dt;
           const ramp = Math.min(1, e.enrageTime / 120);
           e.speed = state.stats.speed * (0.72 + ramp * 0.36); // 0.72x -> 1.08x
           sp = e.speed;
+          if (e.enrageTime > 60) {
+            const overtime = e.enrageTime - 60;
+            const dmgMult = 1 + Math.pow(overtime / 24, 1.55) * 0.85;
+            e.dmg = Math.round((e.baseDmg || e.dmg) * dmgMult);
+            e.armorPierce = Math.min(1, overtime / 90);
+            e.invulnOnHit = Math.max(0.22, 0.72 - (overtime / 120) * 0.5);
+          }
         } else {
           sp = e.speed * (e.slowTimer > 0 ? 0.55 : 1);
         }
@@ -1801,6 +1823,8 @@
                 x: e.x, y: e.y,
                 vx: Math.cos(a) * 210, vy: Math.sin(a) * 210,
                 r: 10, dmg: e.dmg, life: 3.5, color: '#c084fc',
+                armorPierce: e.armorPierce || 0,
+                invulnOnHit: e.invulnOnHit,
               });
             }
           } else if (e.behavior === 'toad') {
@@ -1831,7 +1855,7 @@
 
         // 碰撞玩家
         if (distSq(e.x, e.y, p.x, p.y) <= (e.radius + 14) * (e.radius + 14)) {
-          hurtPlayer(e.dmg);
+          hurtPlayer(e.dmg, e.unbeatable ? { armorPierce: e.armorPierce, invuln: e.invulnOnHit } : null);
         }
       }
 
@@ -1842,7 +1866,7 @@
         b.y += b.vy * dt;
         b.life -= dt;
         if (distSq(b.x, b.y, p.x, p.y) <= (b.r + 12) * (b.r + 12)) {
-          hurtPlayer(b.dmg);
+          hurtPlayer(b.dmg, b.armorPierce > 0 || b.invulnOnHit ? { armorPierce: b.armorPierce, invuln: b.invulnOnHit } : null);
           state.enemyBullets.splice(i, 1);
           continue;
         }

@@ -504,6 +504,9 @@ test('每分鐘 Boss 渲染、10:00 無法擊敗最終 BOSS 加速與免疫減�
   assert.ok(st.finalBossDamage > 0, `應累計對最終 BOSS 傷害，目前 ${st.finalBossDamage}`);
   assert.ok(boss.speed > st.stats.speed, `加速完成後速度應略快於玩家 (${boss.speed} vs ${st.stats.speed})`);
   assert.ok(boss.speed <= st.stats.speed * 1.12, '最終速度應僅比玩家快一點點');
+  assert.ok(boss.dmg > boss.baseDmg, '11:00 後最終 BOSS 應進入狂暴增傷');
+  assert.ok(boss.armorPierce > 0, '11:00 後最終 BOSS 應附加破甲效果');
+  assert.ok(boss.invulnOnHit < 0.72, '11:00 後被最終 BOSS 擊中應縮短無敵間隔');
 });
 
 test('排行榜本日/本週統計、同帳號取最佳與每週一自動重新結算', () => {
@@ -1978,6 +1981,8 @@ test('普通敵人生成數量提升且普通敵人有機率掉落寶箱（並�
   assert.equal(droppedChests, 4, '普通敵人應能掉落寶箱且場上普通掉落寶箱上限應控管為 4 個');
 
   // 驗證場上達 MAX_GEMS / MAX_COINS 上限時，擊殺附近怪物仍會在該處掉落經驗與金幣（回收畫面外舊掉落）
+  st.enemies.length = 0;
+  st.projectiles.length = 0;
   st.props.length = 0;
   for (let i = 0; i < 180; i++) {
     st.props.push({ kind: 'xp', x: -3000 - i * 10, y: 0, value: 1, tier: 1, phase: 0 });
@@ -1990,7 +1995,7 @@ test('普通敵人生成數量提升且普通敵人有機率掉落寶箱（並�
   nearEnemy.hp = 1;
   st.projectiles.push({
     kind: 'note', weaponId: 'note_shot', x: nearEnemy.x, y: nearEnemy.y, vx: 0, vy: 0,
-    ang: 0, r: 16, dmg: 999, pierce: 0, life: 1, color: '#fff', hitIds: new Set(),
+    ang: 0, r: 16, dmg: 999, pierce: 5, life: 1, color: '#fff', hitIds: new Set(),
   });
   eng.step(1 / 60);
   const nearXp = st.props.find((pr) => pr.kind === 'xp' && Math.abs(pr.x - nearEnemy.x) < 30);
