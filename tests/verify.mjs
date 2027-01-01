@@ -1975,7 +1975,28 @@ test('普通敵人生成數量提升且普通敵人有機率掉落寶箱（並�
   }
   eng.step(1 / 60);
   const droppedChests = st.props.filter((pr) => pr.kind === 'chest').length;
-  assert.equal(droppedChests, 6, '普通敵人應能掉落寶箱且場上普通掉落寶箱上限應控管為 6 個');
+  assert.equal(droppedChests, 4, '普通敵人應能掉落寶箱且場上普通掉落寶箱上限應控管為 4 個');
+
+  // 驗證場上達 MAX_GEMS / MAX_COINS 上限時，擊殺附近怪物仍會在該處掉落經驗與金幣（回收畫面外舊掉落）
+  st.props.length = 0;
+  for (let i = 0; i < 180; i++) {
+    st.props.push({ kind: 'xp', x: -3000 - i * 10, y: 0, value: 1, tier: 1, phase: 0 });
+  }
+  for (let i = 0; i < 80; i++) {
+    st.props.push({ kind: 'coin', x: -3000 - i * 10, y: 50, value: 1, phase: 0 });
+  }
+  sb.Math.random = () => 0.1; // 觸發掉幣 (< 0.28) 但不掉寶箱 (>= 0.0018)
+  const nearEnemy = eng.spawnEnemy('ant', false, { x: st.player.x + 250, y: st.player.y });
+  nearEnemy.hp = 1;
+  st.projectiles.push({
+    kind: 'note', weaponId: 'note_shot', x: nearEnemy.x, y: nearEnemy.y, vx: 0, vy: 0,
+    ang: 0, r: 16, dmg: 999, pierce: 0, life: 1, color: '#fff', hitIds: new Set(),
+  });
+  eng.step(1 / 60);
+  const nearXp = st.props.find((pr) => pr.kind === 'xp' && Math.abs(pr.x - nearEnemy.x) < 30);
+  const nearCoin = st.props.find((pr) => pr.kind === 'coin' && Math.abs(pr.x - nearEnemy.x) < 30);
+  assert.ok(nearXp && nearXp.value >= 2, '達經驗寶石上限時，擊殺眼前怪物仍應於現場掉落（合併遠處舊寶石）');
+  assert.ok(nearCoin && nearCoin.value >= 2, '達金幣上限時，擊殺眼前怪物仍應於現場掉落（合併遠處舊金幣）');
 });
 
 const failed = results.filter((r) => !r.ok);

@@ -9,8 +9,8 @@
   const MAX_COINS = 80;
   const MAX_PARTICLES = 90;
   const MAX_FLOATING_TEXT = 18;
-  const MAX_NORMAL_CHESTS = 6;
-  const NORMAL_CHEST_DROP_CHANCE = 0.008;
+  const MAX_NORMAL_CHESTS = 4;
+  const NORMAL_CHEST_DROP_CHANCE = 0.0018;
 
   function distSq(ax, ay, bx, by) {
     const dx = ax - bx;
@@ -443,29 +443,16 @@
       const tier = enemy.xp >= 6 ? 3 : enemy.xp >= 3 ? 2 : 1;
       spawnGem(enemy.x, enemy.y, enemy.xp, tier);
 
-      // 音幣掉落（超過上限自動合併至最舊金幣，避免場上 props 無限膨脹）
+      // 音幣掉落（超過上限優先回收遠離螢幕的舊金幣至當前擊殺位置，保留總額且玩家一定看得到掉落）
       if (enemy.isBoss || enemy.isElite || Math.random() < 0.28 * state.stats.luck) {
         const coinVal = Math.max(1, Math.round(enemy.coin * state.mode.coinMult));
-        let coinCount = 0;
-        let oldestCoin = null;
-        for (let i = 0; i < state.props.length; i++) {
-          const pr = state.props[i];
-          if (pr.kind === 'coin') {
-            coinCount += 1;
-            if (!oldestCoin) oldestCoin = pr;
-          }
-        }
-        if (coinCount >= MAX_COINS && oldestCoin) {
-          oldestCoin.value += coinVal;
-        } else {
-          state.props.push({
-            kind: 'coin',
-            x: enemy.x + (Math.random() - 0.5) * 18,
-            y: enemy.y + (Math.random() - 0.5) * 18,
-            value: coinVal,
-            phase: Math.random() * 6,
-          });
-        }
+        upsertPooledProp(
+          'coin',
+          MAX_COINS,
+          enemy.x + (Math.random() - 0.5) * 18,
+          enemy.y + (Math.random() - 0.5) * 18,
+          coinVal
+        );
       }
 
       // 菁英／Boss 必掉樂譜寶箱；普通敵人也有機率掉落幸運寶箱
@@ -509,28 +496,63 @@
       }
     }
 
-    function spawnGem(x, y, value, tier) {
-      let xpCount = 0;
-      let oldest = null;
+    function upsertPooledProp(kind, maxCount, x, y, value, tier) {
+      const px = state.player.x;
+      const py = state.player.y;
+      let count = 0;
+      let farthest = null;
+      let farthestD2 = -1;
+      let nearest = null;
+      let nearestD2 = Infinity;
+
       for (let i = 0; i < state.props.length; i++) {
         const pr = state.props[i];
-        if (pr.kind === 'xp') {
-          xpCount += 1;
-          if (!oldest) oldest = pr;
+        if (pr.kind !== kind) continue;
+        count += 1;
+        if (!pr.pulled) {
+          const pd2 = distSq(pr.x, pr.y, px, py);
+          if (pd2 > farthestD2) {
+            farthestD2 = pd2;
+            farthest = pr;
+          }
+        }
+        const nd2 = distSq(pr.x, pr.y, x, y);
+        if (nd2 < nearestD2) {
+          nearestD2 = nd2;
+          nearest = pr;
         }
       }
-      if (xpCount >= MAX_GEMS && oldest) {
-        oldest.value += value;
-        oldest.tier = 3;
-        return;
+
+      if (count >= maxCount) {
+        const offscreenThresh = Math.max(viewW, viewH) * 0.58;
+        if (farthest && farthestD2 > offscreenThresh * offscreenThresh) {
+          farthest.x = x;
+          farthest.y = y;
+          farthest.value += value;
+          farthest.pulled = false;
+          if (kind === 'xp') farthest.tier = 3;
+          return;
+        }
+        if (nearest) {
+          nearest.value += value;
+          if (kind === 'xp') nearest.tier = 3;
+          return;
+        }
       }
-      state.props.push({
-        kind: 'xp',
-        x, y,
+
+      const item = {
+        kind,
+        x,
+        y,
         value,
-        tier: tier || 1,
         phase: Math.random() * 6,
-      });
+      };
+      if (kind === 'xp') item.tier = tier || 1;
+      state.props.push(item);
+    }
+
+    function spawnGem(x, y, value, tier) {
+      upsertPooledProp('xp', MAX_GEMS, x, y, value, tier || 1);
     }
 
     function spawnEnemy(typeId, isElite, posOverride) {
